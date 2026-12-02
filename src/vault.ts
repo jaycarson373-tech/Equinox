@@ -24,6 +24,12 @@ export const vaultAbi = parseAbi([
   "function redeem(uint256 shares, address receiver) returns (uint256)",
   "function requestRedeem(uint256 shares) returns (uint256)",
   "event ValueReported(uint256 deployedValue, uint256 totalAssets, uint256 pricePerShare)",
+  "error Paused()",
+  "error TooSmall()",
+  "error CapReached()",
+  "error InsufficientBuffer()",
+  "error InsufficientBalance()",
+  "error NotYourRequest()",
 ]);
 const erc20 = parseAbi([
   "function balanceOf(address) view returns (uint256)",
@@ -61,27 +67,28 @@ export async function vaultState(): Promise<VaultState | null> {
   return { decimals: Number(decimals), totalAssets, idle, deployed, price, instant, cap, paused, lastReport: Number(lastReport), custody, queue, asset, apy7d: await apy7d(price, Number(decimals)) };
 }
 
-async function apy7d(now: bigint, decimals: number) {
+/** Share price after every value report, oldest first (the last 120 reports). */
+export async function navHistory(): Promise<{ t: number; price: number }[]> {
+  if (!vaultLive()) return [];
   try {
     const latest = await client.getBlockNumber();
-    const logs: any[] = await client.getLogs({ address: V(), event: vaultAbi.find((x: any) => x.name === "ValueReported") as any, fromBlock: VAULT_BLOCK, toBlock: latest });
-    if (logs.length < 2) return null;
-    const blocks = await Promise.all([logs[0], logs[logs.length - 1]].map((l) => client.getBlock({ blockNumber: l.blockNumber })));
-    const weekAgo = Number(blocks[1].timestamp) - 7 * 86400;
-    let base = logs[0];
-    for (const l of logs) {
-      const b = await client.getBlock({ blockNumber: l.blockNumber });
-      if (Number(b.timestamp) <= weekAgo) base = l; else break;
-    }
-    const b0 = await client.getBlock({ blockNumber: base.blockNumber });
-    const days = (Number(blocks[1].timestamp) - Number(b0.timestamp)) / 86400;
-    if (days < 1) return null;
-    const p0 = Number(base.args.pricePerShare) / 10 ** decimals;
-    const p1 = Number(now) / 10 ** decimals;
-    return (Math.pow(p1 / p0, 365 / days) - 1) * 100;
+    const logs: any[] = (await client.getLogs({ address: V(), event: vaultAbi.find((x: any) => x.name === "ValueReported") as any, fromBlock: VAULT_BLOCK, toBlock: latest })).slice(-120);
+    const d = Number(await read("decimals"));
+    const blocks = await Promise.all(logs.map((l) => client.getBlock({ blockNumber: l.blockNumber })));
+    return logs.map((l, i) => ({ t: Number(blocks[i].timestamp), price: Number(l.args.pricePerShare) / 10 ** d }));
   } catch {
-    return null;
+    return [];
   }
+}
+
+async function apy7d(now: bigint, decimals: number) {
+  const h = await navHistory();
+  if (h.length < 2) return null;
+  const end = h[h.length - 1].t;
+  const base = [...h].reverse().find((p) => p.t <= end - 7 * 86400) ?? h[0];
+  const days = (end - base.t) / 86400;
+  if (days < 1) return null;
+  return (Math.pow(Number(now) / 10 ** decimals / base.price, 365 / days) - 1) * 100;
 }
 
 export async function position(account: string) {

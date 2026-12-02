@@ -68,10 +68,19 @@ export function onWalletChange(w: Wallet, fn: (accounts: string[]) => void) {
 
 /** Wallet errors in plain words. */
 export function walletError(e: any) {
-  const m = e?.shortMessage || e?.message || String(e);
+  const shown = e?.shortMessage || e?.message || String(e);
+  // Search everything viem gives us, including the decoded custom error name.
+  let name = "";
+  for (let c = e; c && !name; c = c.cause) name = c?.data?.errorName || "";
+  const m = [shown, e?.message, name].filter(Boolean).join(" ");
   if (e?.code === 4001 || /user rejected|denied|rejected the request/i.test(m)) return "You declined in your wallet. Nothing was sent.";
   if (/insufficient funds/i.test(m)) return "Not enough funds in this wallet for this and gas.";
   if (/Slippage/.test(m)) return "The price moved. Try again.";
   if (/Expired/.test(m)) return "The quote expired. Get a fresh quote.";
-  return m.split("\n")[0];
+  if (/CapReached/.test(m)) return "The vault is full right now. Try a smaller amount, or come back when the cap is raised.";
+  if (/TooSmall/.test(m)) return "The minimum deposit is 10 USDC.";
+  if (/InsufficientBuffer/.test(m)) return "Not enough cash for an instant redemption. Your request can join the queue instead.";
+  if (/InsufficientBalance/.test(m)) return "You don't have that many shares.";
+  if (/Paused/.test(m)) return "Deposits are paused right now. Redemptions still work.";
+  return shown.split("\n")[0];
 }

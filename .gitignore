@@ -4,3 +4,11 @@ dist/
 .env
 .env.*
 !.env.example
+.venv-bot/
+__pycache__/
+.pytest_cache/
+bot/state.json
+bot/state.json.tmp
+bot/STOP
+contracts/cache/
+contracts/artifacts/

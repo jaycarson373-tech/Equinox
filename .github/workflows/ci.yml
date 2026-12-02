@@ -1,0 +1,33 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+  contracts:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: contracts } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx hardhat test --config hardhat.config.cjs
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r bot/requirements.txt
+      - run: cd contracts && npm ci && npx hardhat compile --config hardhat.config.cjs
+      - run: (cd contracts && npx hardhat node --config hardhat.config.cjs &) && sleep 8
+      - run: cd bot && EQX_TEST_RPC=http://127.0.0.1:8545 python -m pytest -q

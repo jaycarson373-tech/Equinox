@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Copy, Check, ExternalLink, Flame, Repeat, Coins, Landmark } from "lucide-react";
 import cfg from "../config/treasury.json";
 import { FundingBanner, SpreadBanner, DeltaTile, EquitiesArt, CommoditiesArt, FxArt } from "./art.js";
 import type { Treasury, WalletView, Claims } from "../api/_treasury.js";
+const Docs = lazy(() => import("./Docs.js"));
 
 type Opp = {
   market: string; assetClass: string; hlFundingApr: number; lighterFundingApr: number; fundingGapApr: number;
@@ -55,6 +56,41 @@ function usePoll<T>(url: string, ms: number) {
     return () => { alive = false; clearInterval(t); };
   }, [url, ms]);
   return { data, err };
+}
+
+const X_URL = cfg.token.x;
+const NAV: [string, string][] = [["How it works", "#how"], ["Wallets", "#wallets"], ["Live spreads", "#live"], ["Docs", "#/docs"]];
+const XMark = () => <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>;
+
+/** Wordmark, page links, X and the buy button. `light` on the dark hero, dark on the light docs page. */
+function TopNav({ light }: { light: boolean }) {
+  return (
+    <header className={`hero-top ${light ? "" : "plain"}`}>
+      <a href="#/" aria-label="Equinox home"><Wordmark light={light} /></a>
+      <nav className="topnav" aria-label="Sections">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}</nav>
+      <div className="top-right">
+        {X_URL && <a className={`xbtn ${light ? "" : "dark"}`} href={X_URL} target="_blank" rel="noreferrer" aria-label="Equinox on X"><XMark /></a>}
+        {BUY_URL ? <a className={`btn ${light ? "white" : "dark"}`} href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className={`btn ${light ? "white" : "dark"}`} aria-disabled="true">${SYMBOL} · SOON</span>}
+      </div>
+    </header>
+  );
+}
+
+/** "#/docs?s=…" is the docs page; anything else is the home page, where a plain "#id" scrolls to that section. */
+function useRoute() {
+  const read = () => {
+    const h = location.hash;
+    if (h.startsWith("#/docs")) return { page: "docs" as const, section: new URLSearchParams(h.split("?")[1] ?? "").get("s"), anchor: null };
+    return { page: "home" as const, section: null, anchor: h && !h.startsWith("#/") ? h.slice(1) : null };
+  };
+  const [r, set] = useState(read);
+  useEffect(() => { const on = () => set(read()); addEventListener("hashchange", on); return () => removeEventListener("hashchange", on); }, []);
+  useEffect(() => {
+    if (r.page !== "home") return;
+    if (r.anchor) requestAnimationFrame(() => document.getElementById(r.anchor!)?.scrollIntoView({ behavior: "smooth" }));
+    else if (location.hash === "#/") window.scrollTo(0, 0);
+  }, [r.page, r.anchor]);
+  return r;
 }
 
 function Pill({ children }: { children: React.ReactNode }) {
@@ -211,10 +247,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
           <div className="columns" aria-hidden="true">
             {[62, 48, 74, 40, 58, 82, 36, 66, 50, 78, 44, 70, 56, 64].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}
           </div>
-          <header className="hero-top">
-            <a href="#/" aria-label="Equinox home"><Wordmark light /></a>
-            {BUY_URL ? <a className="btn white" href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className="btn white" aria-disabled="true">${SYMBOL} · SOON</span>}
-          </header>
+          <TopNav light />
           <div className="hero-body">
             <div className="hero-copy">
               <div className="products">
@@ -223,7 +256,10 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
               </div>
               <h1>Every trade funds<br />a market-neutral desk</h1>
               <p className="lede">${SYMBOL} launches on pump.fun. The creator fee from every trade goes to a funding-arbitrage desk on Hyperliquid and Lighter. Its profit buys back and burns ${SYMBOL}, and the rest compounds.</p>
-              <a className="btn white arrow" href="#wallets">SEE THE WALLETS <span className="circle"><ArrowRight size={14} /></span></a>
+              <div className="hero-ctas">
+                <a className="btn white arrow" href="#wallets">SEE THE WALLETS <span className="circle"><ArrowRight size={14} /></span></a>
+                <a className="btn glass" href="#/docs">HOW IT WORKS</a>
+              </div>
               <CaBar />
             </div>
             <div className="stat-cards">
@@ -257,7 +293,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
         {t && <p className="fine center-text">Read live from Solana, Hyperliquid and Lighter · updated {ago(t.updatedAt)}</p>}
       </section>
 
-      <section className="sec center">
+      <section className="sec center" id="how">
         <Pill>WHERE THE MONEY GOES</Pill>
         <h2 className="fade">From every trade to every burn</h2>
         <div className="flowline">
@@ -275,6 +311,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
             </div>
           ))}
         </div>
+        <a className="text-link" href="#/docs?s=flow">Read the full walkthrough →</a>
       </section>
 
       <section className="sec" id="wallets">
@@ -404,15 +441,19 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
 }
 
 export default function App() {
+  const route = useRoute();
   const { data: feed, err: ferr } = usePoll<Feed>("/api/opportunities", 60_000);
   const { data: t, err: terr } = usePoll<Treasury>("/api/treasury", 60_000);
   const { data: cl } = usePoll<Claims>("/api/claims", 300_000);
   return (
     <>
-      <main><Home feed={feed} ferr={ferr} t={t} terr={terr} cl={cl} /></main>
+      <main>{route.page === "docs"
+        ? <div className="docs-page"><TopNav light={false} /><Suspense fallback={<p className="fine center-text">Loading the docs…</p>}><Docs section={route.section} /></Suspense></div>
+        : <Home feed={feed} ferr={ferr} t={t} terr={terr} cl={cl} />}</main>
       <footer className="foot">
         <div className="foot-left">
-          {cfg.token.x ? <a href={cfg.token.x} target="_blank" rel="noreferrer" aria-label="X">𝕏</a> : <span aria-hidden="true">𝕏</span>}
+          <a href="#/"><Wordmark light /></a>
+          <nav className="foot-nav" aria-label="Footer">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}{X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X ↗</a>}{MINT && <a href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">pump.fun ↗</a>}{MINT && <a href={`https://dexscreener.com/solana/${MINT}`} target="_blank" rel="noreferrer">DexScreener ↗</a>}</nav>
         </div>
         <div className="foot-right">
           <span>${SYMBOL} is a memecoin, not an investment. Perps carry risk: venues can fail and gaps can close against the desk. Past fees and profit don't promise future ones.</span>

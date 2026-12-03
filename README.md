@@ -22,7 +22,7 @@ funding-arbitrage desk on Hyperliquid and Lighter (two more venues to come). Des
 | `api/treasury.ts` | Live balances: SOL/USDC/$EQX of the Solana wallets, desk equity, open legs and funding from Hyperliquid and Lighter, $EQX burned (from the mint's supply), price from Jupiter. Cached 60s. |
 | `api/claims.ts` | Total fees claimed: all SOL that flowed into the fee wallet, plus `claimedBeforeTrackingSol`. Cached 10 min. |
 | `api/opportunities.ts` | The live spread board: every Hyperliquid xyz perp matched to Lighter, with funding gap, price gap and depth. |
-| `src/` | The site (React + Vite). |
+| `src/` | The site (React + Vite). `src/Docs.tsx` is the docs page at `/#/docs`; its desk rules mirror the defaults in `bot/equinox_bot/config.py`, so update both together. |
 | `bot/` | The desk: pairs trades across Hyperliquid and Lighter, keeps them hedged, and tracks profit and the 70/30 split. Paper mode by default. |
 | `scripts/claim-and-route.ts` | Claims the pump.fun creator fees (through PumpPortal) and sends them to the desks: SOL to Hyperliquid's Solana deposit address, USDC to Lighter's. Dry run by default. |
 | `scripts/buyback-burn.ts` | Buyback & burn: swaps the buyback wallet's SOL for $EQX on Jupiter, then burns every $EQX it holds. Dry run by default. |

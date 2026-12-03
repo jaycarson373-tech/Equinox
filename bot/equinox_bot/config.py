@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 def _f(name: str, default: float) -> float:
@@ -43,14 +43,10 @@ class Config:
     rebalance_drift: float = 0.05          # trim when legs differ by more than 5%
     liq_buffer: float = 0.15               # de-risk when a leg is within 15% of liquidation
 
-    # vault on Elysium
-    rpc_url: str = "https://rpc.elysium.kinetiq.xyz"
-    chain_id: int = 99901
-    vault: str = ""
-    report_every: int = 3600
-    auto_deploy: bool = False              # call deploy() when idle cash is above the buffer
-    deploy_min_usdc: float = 1_000.0
-    extra_nav_addresses: list[str] = field(default_factory=list)  # Elysium addresses whose USDC counts toward NAV
+    # profit: what share of profit is burned (the rest compounds), and when a distribution is due
+    burn_pct: float = 70.0
+    distribute_min_usd: float = 50.0
+    profit_every: int = 3600               # log the profit status this often
 
     # files
     state_path: str = "bot/state.json"
@@ -78,16 +74,15 @@ class Config:
         c.slippage_bps = _f("EQX_SLIPPAGE_BPS", c.slippage_bps)
         c.rebalance_drift = _f("EQX_REBALANCE_DRIFT", c.rebalance_drift)
         c.liq_buffer = _f("EQX_LIQ_BUFFER", c.liq_buffer)
-        c.rpc_url = _s("ELYSIUM_RPC", c.rpc_url)
-        c.vault = _s("VAULT_ADDRESS")
-        c.report_every = _i("EQX_REPORT_EVERY", c.report_every)
-        c.auto_deploy = _s("EQX_AUTO_DEPLOY") == "1"
-        c.deploy_min_usdc = _f("EQX_DEPLOY_MIN_USDC", c.deploy_min_usdc)
-        c.extra_nav_addresses = [a for a in _s("EQX_NAV_ADDRESSES").split(",") if a.strip()]
+        c.burn_pct = _f("EQX_BURN_PCT", c.burn_pct)
+        c.distribute_min_usd = _f("EQX_DISTRIBUTE_MIN_USD", c.distribute_min_usd)
+        c.profit_every = _i("EQX_PROFIT_EVERY", c.profit_every)
         c.state_path = _s("EQX_STATE_PATH", c.state_path)
         c.stop_path = _s("EQX_STOP_PATH", c.stop_path)
         if c.leverage < 1 or c.leverage > 10:
             raise ValueError("EQX_LEVERAGE must be 1..10")
+        if not 0 <= c.burn_pct <= 100:
+            raise ValueError("EQX_BURN_PCT must be 0..100")
         if c.exit_gap_apr >= c.min_gap_apr:
             raise ValueError("EQX_EXIT_GAP_APR must be below EQX_MIN_GAP_APR")
         return c

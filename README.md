@@ -1,38 +1,66 @@
-# Equinox
+# Equinox ($EQX)
 
-**Market-neutral yield on Elysium.** Deposit USDC, get EQS vault shares at NAV. The strategy trades stock, commodity, index and FX perps on both sides at once across perp DEXes (Hyperliquid's HIP-3 markets and Lighter) and keeps the gaps between them. No price bet. No fees.
+**Every trade funds a market-neutral desk.** $EQX trades on Solana with a 1% fee. The fees fund a
+funding-arbitrage desk on Hyperliquid and Lighter (two more venues to come). Desk profit is split:
+**70% buys back and burns $EQX, 30% compounds** on the desks. Every wallet is public and shown live on the site.
 
-## Three engines
-
-1. **Funding gap**: the same market pays different funding on two venues. Short the high side, long the low side, collect the difference hourly.
-2. **Price gap**: sell the venue trading rich, buy the one trading cheap, close both when they meet.
-3. **Rewards**: points and rewards the vault earns go to depositors, split by share.
+```
+ $EQX trade ──1%──▶ Fee wallet (SOL) ──▶ Desks: Hyperliquid + Lighter (+ Drift, Aster later)
+                                              │  short the venue paying more funding,
+                                              │  long the other, same size: no price bet
+                                              ▼
+                                         Desk profit ──70%──▶ Buyback wallet ──▶ buy $EQX ──▶ burn
+                                                     └─30%──▶ stays on the desks (compounds)
+```
 
 ## What's here
 
 | Path | What |
 |---|---|
-| `contracts/src/EquinoxVault.sol` | The vault on Elysium: USDC in, EQS out at NAV; instant redemptions from a 10% cash buffer, a queue when it's empty; the strategy wallet can only send USDC to custody and report value (max 1% move, once an hour); custody changes take 2 days; no fees, no withdraw path. 12 tests. |
-| `api/_opps.ts`, `api/opportunities.ts` | Live opportunity engine: matches every Hyperliquid xyz RWA perp to Lighter and computes the funding gap (per year), price gap (bp) and depth. Vercel function, cached 60s. |
-| `src/` | The site (React + Vite + viem): landing page with live APY/TVL from the vault and the live spread board, and the app (deposit, redeem, queue). |
+| `config/treasury.json` | **The one file to edit.** Token mint, profit split, and every wallet: fee wallet, buyback wallet, Desk A (Hyperliquid), Desk B (Lighter), Desks C and D (planned). Empty addresses show as "setting up" on the site. |
+| `api/treasury.ts` | Live balances: SOL/USDC/$EQX of the Solana wallets, desk equity, open legs and funding from Hyperliquid and Lighter, $EQX burned (from the mint's supply), price from Jupiter. Cached 60s. |
+| `api/claims.ts` | Total fees claimed: all SOL that flowed into the fee wallet, plus `claimedBeforeTrackingSol`. Cached 10 min. |
+| `api/opportunities.ts` | The live spread board: every Hyperliquid xyz perp matched to Lighter, with funding gap, price gap and depth. |
+| `src/` | The site (React + Vite). |
+| `bot/` | The desk: pairs trades across Hyperliquid and Lighter, keeps them hedged, and tracks profit and the 70/30 split. Paper mode by default. |
+| `scripts/buyback-burn.ts` | Buyback & burn: swaps the buyback wallet's SOL for $EQX on Jupiter, then burns every $EQX it holds. Dry run by default. |
 
 ## Run
 
 ```bash
-npm install && (cd contracts && npm install)
-npm test                 # opportunity engine
-npm run contracts:test   # vault
-npm run dev              # site on :4620, with /api/opportunities
+npm install
+npm test            # treasury, claims, buyback and spread-board tests
+npm run dev         # site on :4620 with the /api routes
+pip install -r bot/requirements.txt && (cd bot && python -m pytest -q)
 ```
 
-## Deploy
+## Go live, in order
 
-1. Vault (key from env only, never committed):
-   `cd contracts && DEPLOYER_KEY=0x... USDC=<Elysium USDC> STRATEGIST=<strategy wallet> CUSTODY=<bridge/deposit address> CAP_USDC=50000 npx hardhat run scripts/deploy.cjs --network elysium --config hardhat.config.cjs`
-2. Put the printed `VITE_VAULT_ADDRESS` and `VITE_VAULT_BLOCK` in Vercel and deploy.
+1. **Launch $EQX on Solana** on a launchpad that pays the creator a 1% trading fee, with the **fee wallet** as the creator/fee receiver. Put the mint in `token.mint`.
+2. **Create the wallets** and paste their public addresses into `config/treasury.json`:
+   - `fees`: the fee wallet (Solana).
+   - `buyback`: a separate Solana wallet that only buys and burns.
+   - `desk-hl`: the Hyperliquid account address. `desk-lighter`: the Lighter account's L1 address (or account index).
+   - Set each desk's `depositedUsd` to what you funded it with (default $500 each).
+3. **Fund the desks**: claim fees, swap SOL to USDC, deposit to Hyperliquid and Lighter. Record each deposit for the profit ledger: `cd bot && python -m equinox_bot deposit 500 "desk A"`.
+4. **Run the desk** on a server (not Vercel): paper first, then `EQX_MODE=live`. See `bot/README.md`.
+5. **Deploy the site** on Vercel. Set `SOLANA_RPC` (a keyed RPC such as Helius) as a server-side env var.
+6. **Distribute profit** when the bot logs `distribution_due`: withdraw the burn share from the desks to the buyback wallet as SOL, run `LIVE=1 npm run buyback`, then `python -m equinox_bot distribute` to book it. The 30% stays on the desks.
 
-## Still to build
+## Keys (never in the repo, never in the site)
 
-The trading engine that runs the positions on Hyperliquid and Lighter, returns capital and reports NAV. The venue connectors in the `perpbot` repo are the starting point.
+| Key | Where | Can do |
+|---|---|---|
+| `HL_AGENT_KEY` | bot server | trade the Hyperliquid desk, **not withdraw** |
+| `LIGHTER_API_KEY` | bot server | trade the Lighter desk, withdraw only back to its own address |
+| `BUYBACK_KEY` | wherever you run `npm run buyback` | spend the buyback wallet. The script refuses any key that isn't the configured buyback address |
+| `SOLANA_RPC` | Vercel (server-side) | read-only RPC access |
 
-Perps carry risk: venues can fail and gaps can close against you. Unaudited.
+The fee wallet's key and the desks' main keys stay with you, offline. Withdrawing from a desk is a deliberate,
+manual step: that's what stops a leaked bot key from draining anything.
+
+## Risks
+
+Funding gaps close and flip; a venue can fail, halt or mis-price; a leg can fill without its hedge; the
+desk can lose money. Burns depend on profit, and there may be none. $EQX is a memecoin, not an investment, and
+nothing here is a promise of returns. Unaudited.

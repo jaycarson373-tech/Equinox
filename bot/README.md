@@ -1,6 +1,6 @@
 # Equinox bot
 
-Runs the strategy behind the vault: delta-neutral pairs on real-world-asset perps, with one leg on Hyperliquid's xyz dex and one on Lighter.
+Runs the Equinox desk, which the $EQX trading fee funds: delta-neutral pairs on real-world-asset perps, with one leg on Hyperliquid's xyz dex and one on Lighter. Profit is split 70% to buyback & burn and 30% compounding.
 
 ## What it does every minute
 
@@ -25,13 +25,16 @@ Default limits:
 
 Every limit can be changed with an `EQX_*` variable (see `equinox_bot/config.py`).
 
-## Vault upkeep (hourly, on Elysium)
+## Profit and the 70/30 split
 
-- **Queued redemptions waiting on cash:** sends back USDC from the strategist wallet with `returnCapital`, then runs `processQueue`. If the wallet is short, the log says how much more is needed.
-- **`reportValue`:** reports the strategy's value, meaning venue equity plus any USDC in the custody and strategist wallets. A report moves the value by at most 1%, and reports come at most once an hour, as the contract requires.
-- **`deploy` (only with `EQX_AUTO_DEPLOY=1`):** sends idle cash above the 10% buffer and the queued amount to custody.
+The bot keeps a ledger in its state file. **Capital** is what went onto the desks (the fees sent over, plus profit already compounded). **Profit** is desk equity above capital.
 
-Moving USDC between custody and the venues is done by hand. The bot logs `bridge_needed` with the amount.
+- Every hour it logs `profit`, or `distribution_due` once profit reaches `EQX_DISTRIBUTE_MIN_USD` (default $50), with the split: `to_burn_usd` (70%) and `to_compound_usd` (30%).
+- To distribute: withdraw `to_burn_usd` from the desks to the Solana buyback wallet as SOL, run `LIVE=1 npm run buyback` from the repo root, then `python -m equinox_bot distribute`. The 30% becomes capital and keeps trading.
+- When you send more fees to the desks: `python -m equinox_bot deposit <usd> [note]`.
+- `python -m equinox_bot profit` prints the ledger now.
+
+Withdrawals need the desk's main wallet; the bot's keys can't withdraw. That's deliberate.
 
 ## Run
 
@@ -41,13 +44,16 @@ cd bot
 python -m equinox_bot scan      # pairs it would open right now, trades nothing
 python -m equinox_bot once      # one paper step
 python -m equinox_bot run       # paper loop
+python -m equinox_bot profit    # equity, capital and the 70/30 split now
+python -m equinox_bot deposit 500 "desk A"   # record fees sent to the desks
+python -m equinox_bot distribute             # book the split after the burn share is sent
 EQX_MODE=live python -m equinox_bot run
 ```
 
 The bot runs in paper mode unless `EQX_MODE=live`. Paper mode:
 - fills at live prices with fees and spread
 - earns or pays the real funding rates
-- sends nothing to the vault and only logs what it would call
+- starts each venue with `EQX_PAPER_USD_PER_VENUE` (set 500 for two $500 desks)
 
 Kill switch: create `bot/STOP`, or the file at `EQX_STOP_PATH`. The next step closes every position and the bot exits.
 
@@ -57,7 +63,6 @@ Keys are read only from the environment (see `.env.example`). Never commit them.
 
 - `HL_AGENT_KEY`: a Hyperliquid API wallet for your account. It can trade but cannot withdraw.
 - `LIGHTER_API_KEY`: a Lighter API key registered to your account. It can trade, and can withdraw only back to your own address.
-- `STRATEGIST_KEY`: the wallet set as the vault's strategist. Give it only a little HYPE for gas.
 
 Lighter refuses orders from some regions (code 20558), so run the bot from a server in a region Lighter serves.
 
@@ -65,11 +70,4 @@ Lighter refuses orders from some regions (code 20558), so run the bot from a ser
 
 ```
 cd bot && python -m pytest -q
-```
-
-To also run the vault test against the real contract, start a local node and point the tests at it:
-
-```
-cd contracts && npx hardhat node --config hardhat.config.cjs
-cd bot && EQX_TEST_RPC=http://127.0.0.1:8545 python -m pytest -q
 ```

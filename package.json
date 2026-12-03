@@ -7,19 +7,22 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "contracts:test": "cd contracts && npm test"
+    "buyback": "tsx scripts/buyback-burn.ts"
   },
   "dependencies": {
     "lucide-react": "0.468.0",
     "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "viem": "2.21.55"
+    "react-dom": "19.2.0"
   },
   "devDependencies": {
+    "@solana/spl-token": "^0.4.14",
+    "@solana/web3.js": "^1.98.4",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "bs58": "^6.0.0",
+    "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vite": "^8.3.4",
     "vitest": "^5.0.4"

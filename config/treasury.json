@@ -1,0 +1,66 @@
+{
+  "token": {
+    "symbol": "EQX",
+    "name": "Equinox",
+    "mint": "",
+    "initialSupply": 1000000000,
+    "tradingFeePct": 1,
+    "x": ""
+  },
+  "profitSplit": { "buybackBurnPct": 70, "compoundPct": 30 },
+  "claimedBeforeTrackingSol": 0,
+  "wallets": [
+    {
+      "id": "fees",
+      "label": "Fee wallet",
+      "role": "fees",
+      "chain": "solana",
+      "address": "",
+      "note": "The 1% trading fee is claimed here, then sent to the desks."
+    },
+    {
+      "id": "buyback",
+      "label": "Buyback & burn",
+      "role": "buyback",
+      "chain": "solana",
+      "address": "",
+      "note": "Receives the burn share of profits, buys EQX on the open market and burns it."
+    },
+    {
+      "id": "desk-hl",
+      "label": "Desk A",
+      "role": "strategy",
+      "chain": "hyperliquid",
+      "address": "",
+      "depositedUsd": 500,
+      "note": "Hyperliquid: the high-funding or low-funding leg of each pair."
+    },
+    {
+      "id": "desk-lighter",
+      "label": "Desk B",
+      "role": "strategy",
+      "chain": "lighter",
+      "address": "",
+      "depositedUsd": 500,
+      "note": "Lighter: the other leg, same size, opposite side."
+    },
+    {
+      "id": "desk-c",
+      "label": "Desk C",
+      "role": "strategy",
+      "chain": "drift",
+      "address": "",
+      "planned": true,
+      "note": "Third venue, coming once the first two desks are live."
+    },
+    {
+      "id": "desk-d",
+      "label": "Desk D",
+      "role": "strategy",
+      "chain": "aster",
+      "address": "",
+      "planned": true,
+      "note": "Fourth venue, for more pairs and better gaps."
+    }
+  ]
+}

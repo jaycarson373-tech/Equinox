@@ -5,19 +5,23 @@ export default defineConfig({
   plugins: [
     react(),
     {
-      // Serves /api/opportunities in dev and preview, the same handler Vercel runs.
+      // Serves /api/opportunities and /api/treasury in dev and preview, the same handlers Vercel runs.
       name: "local-api",
       configureServer(server) {
-        server.middlewares.use("/api/opportunities", async (_req, res) => {
-          const { loadOpportunities } = await server.ssrLoadModule("/api/opportunities.ts");
-          try {
+        const route = (path: string, file: string, fn: string, label: string) =>
+          server.middlewares.use(path, async (_req, res) => {
+            const mod = await server.ssrLoadModule(file);
             res.setHeader("Content-Type", "application/json");
-            res.end(JSON.stringify(await loadOpportunities()));
-          } catch (e: any) {
-            res.statusCode = 502;
-            res.end(JSON.stringify({ error: `Market data is unavailable right now (${e.message}).` }));
-          }
-        });
+            try {
+              res.end(JSON.stringify(await mod[fn]()));
+            } catch (e: any) {
+              res.statusCode = 502;
+              res.end(JSON.stringify({ error: `${label} is unavailable right now (${e.message}).` }));
+            }
+          });
+        route("/api/opportunities", "/api/opportunities.ts", "loadOpportunities", "Market data");
+        route("/api/treasury", "/api/treasury.ts", "treasury", "Wallet data");
+        route("/api/claims", "/api/claims.ts", "claims", "Claim history");
       },
     },
   ],

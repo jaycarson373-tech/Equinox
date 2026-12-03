@@ -4,6 +4,9 @@
     python -m equinox_bot once      one step, then exit
     python -m equinox_bot scan      print the pairs the bot would open now, trade nothing
     python -m equinox_bot unwind    close every position on both venues
+    python -m equinox_bot profit    equity, capital and the profit split right now
+    python -m equinox_bot deposit <usd> [note]   record fees (or capital) sent to the desks
+    python -m equinox_bot distribute             book the profit split once the burn share is sent
 
 Kill switch: create the file at EQX_STOP_PATH (default bot/STOP). The next step closes everything
 and the bot exits. Delete the file to allow a restart.
@@ -20,6 +23,7 @@ from .engine import Engine, log
 from .feeds import Feed
 from .opps import HL, LIGHTER
 from .paper import PaperVenue
+from .profit import Ledger
 
 
 def need(name: str) -> str:
@@ -61,13 +65,6 @@ def build_venues(cfg: Config, state: dict) -> dict:
     return {HL: hl, LIGHTER: li}
 
 
-def build_vault(cfg: Config):
-    if not cfg.vault:
-        return None
-    from .vault import Rpc, Vault
-    return Vault(Rpc(cfg.rpc_url), cfg.vault, cfg.chain_id, os.environ.get("STRATEGIST_KEY") or None, cfg.live)
-
-
 def mark_paper(venues: dict, opps) -> None:
     for v in venues.values():
         if isinstance(v, PaperVenue):
@@ -75,6 +72,15 @@ def mark_paper(venues: dict, opps) -> None:
                 v.update({o.hl_symbol: o.hl_price for o in opps}, {o.hl_symbol: o.hl_funding_1h for o in opps})
             else:
                 v.update({o.lighter_symbol: o.lighter_price for o in opps}, {o.lighter_symbol: o.lighter_funding_1h for o in opps})
+
+
+def arg(i: int, default: str | None = None) -> str:
+    rest = sys.argv[2:]
+    if i < len(rest):
+        return rest[i]
+    if default is None:
+        raise SystemExit(__doc__)
+    return default
 
 
 def run(cmd: str) -> None:
@@ -90,10 +96,25 @@ def run(cmd: str) -> None:
     state = load_state(cfg.state_path)
     venues = build_venues(cfg, state)
     eng = Engine(cfg, venues, exit_votes=state.get("exit_votes", {}))
-    vault = build_vault(cfg)
-    decimals = int(vault.read("decimals", "uint8")) if vault else 6
-    last_tick = float(state.get("last_vault_tick", 0))
-    log("start", mode="live" if cfg.live else "paper", vault=cfg.vault or None)
+    ledger = Ledger.load(state.get("ledger"))
+    if not ledger.capital_usd and not cfg.live:
+        ledger.capital_usd = eng.nav_usd()  # paper: start from the paper cash
+    last_tick = float(state.get("last_profit_tick", 0))
+    log("start", mode="live" if cfg.live else "paper", capital_usd=round(ledger.capital_usd, 2))
+
+    if cmd in ("profit", "deposit", "distribute"):
+        equity = eng.nav_usd()
+        if cmd == "deposit":
+            ledger.deposit(float(arg(0)), arg(1, "fees"))
+        if cmd == "distribute":
+            log("distributed", **ledger.distribute(equity, cfg.burn_pct))
+        burn, keep = ledger.split(equity, cfg.burn_pct)
+        log("profit", equity_usd=round(equity, 2), capital_usd=round(ledger.capital_usd, 2),
+            profit_usd=round(ledger.profit(equity), 2), to_burn_usd=burn, to_compound_usd=keep,
+            burned_usd=round(ledger.burned_usd, 2), compounded_usd=round(ledger.compounded_usd, 2))
+        state["ledger"] = ledger.dump()
+        save_state(cfg.state_path, state)
+        return
 
     if cmd == "unwind":
         opps = feed.opportunities()
@@ -108,13 +129,15 @@ def run(cmd: str) -> None:
             res = eng.step(opps, stop_requested=os.path.exists(cfg.stop_path))
             nav = eng.nav_usd()
             log("step", nav_usd=round(nav, 2), **res)
-            if vault and time.time() - last_tick >= cfg.report_every and not eng.stopped:
-                from .vault import vault_tick
-                log("vault", **vault_tick(vault, nav, decimals, cfg))
+            if time.time() - last_tick >= cfg.profit_every and not eng.stopped:
+                burn, keep = ledger.split(nav, cfg.burn_pct)
+                event = "distribution_due" if burn + keep >= cfg.distribute_min_usd else "profit"
+                log(event, equity_usd=round(nav, 2), capital_usd=round(ledger.capital_usd, 2),
+                    profit_usd=round(ledger.profit(nav), 2), to_burn_usd=burn, to_compound_usd=keep)
                 last_tick = time.time()
         except Exception as e:  # noqa: BLE001 - keep looping; every failure is logged
             log("error", action="step", error=f"{type(e).__name__}: {e}")
-        state = {"exit_votes": eng.exit_votes, "last_vault_tick": last_tick,
+        state = {"exit_votes": eng.exit_votes, "last_profit_tick": last_tick, "ledger": ledger.dump(),
                  "paper": {k: v.dump() for k, v in venues.items() if isinstance(v, PaperVenue)}}
         save_state(cfg.state_path, state)
         if cmd == "once" or eng.stopped:
@@ -124,7 +147,7 @@ def run(cmd: str) -> None:
 
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
-    if cmd not in ("run", "once", "scan", "unwind"):
+    if cmd not in ("run", "once", "scan", "unwind", "profit", "deposit", "distribute"):
         raise SystemExit(__doc__)
     run(cmd)
 

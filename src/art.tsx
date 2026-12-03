@@ -1,4 +1,4 @@
-// Glass-and-light illustrations in Elysium teal. Each is a self-contained SVG.
+// Glass-and-light illustrations in Equinox teal. Each is a self-contained SVG.
 import { useId } from "react";
 
 const useIds = () => useId().replace(/:/g, "");

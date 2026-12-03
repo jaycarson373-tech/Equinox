@@ -1,5 +1,5 @@
 """Offline tests: pair building, the strategy loop on paper venues, sizing, kill switch,
-vault math, and the Hyperliquid reply parsing."""
+the profit ledger, and the Hyperliquid reply parsing."""
 from __future__ import annotations
 
 import pytest
@@ -8,7 +8,7 @@ from equinox_bot.config import Config
 from equinox_bot.engine import Engine
 from equinox_bot.opps import HL, LIGHTER, Opportunity, build_opportunities
 from equinox_bot.paper import PaperVenue
-from equinox_bot.vault import calldata, deploy_amount, next_report
+from equinox_bot.profit import Ledger
 from equinox_bot.venues import hyperliquid as H
 from equinox_bot.venues.base import VenueError
 
@@ -191,24 +191,25 @@ def test_config_guards(monkeypatch):
     assert Config.from_env().live is True
 
 
-# ---------------------------------------------------------------- vault math
+# ---------------------------------------------------------------- profit ledger
 
-def test_next_report_moves_at_most_one_percent():
-    assert next_report(1_000_000, 1_004_000) == 1_004_000
-    assert next_report(1_000_000, 1_500_000) == 1_010_000
-    assert next_report(1_000_000, 0) == 990_000
-    assert next_report(0, 5_000) == 0
+def test_ledger_splits_profit_and_compounds_the_rest():
+    led = Ledger()
+    led.deposit(1000)                       # two desks of $500 from the trading fee
+    assert led.split(990, 70) == (0, 0)     # below capital: nothing to distribute
+    assert led.split(1100, 70) == (70.0, 30.0)
+    e = led.distribute(1100, 70)
+    assert e["burn_usd"] == 70 and e["compound_usd"] == 30
+    assert led.capital_usd == 1030          # the compound share is capital now
+    assert led.profit(1030) == 0            # after the burn share leaves, profit is back to zero
+    with pytest.raises(ValueError):
+        led.distribute(1030, 70)
+    assert Ledger.load(led.dump()).capital_usd == 1030
 
 
-def test_deploy_amount_keeps_buffer_and_queue():
-    assert deploy_amount(total=100_000, idle=100_000, owed=0, minimum=1000) == 90_000
-    assert deploy_amount(total=100_000, idle=30_000, owed=15_000, minimum=1000) == 5_000
-    assert deploy_amount(total=100_000, idle=10_500, owed=0, minimum=1000) == 0
-
-
-def test_calldata_selector():
-    assert calldata("reportValue(uint256)", ["uint256"], [1])[:10] == "0x" + __import__("eth_utils").keccak(
-        text="reportValue(uint256)")[:4].hex()
+def test_ledger_rejects_bad_deposits():
+    with pytest.raises(ValueError):
+        Ledger().deposit(0)
 
 
 # ---------------------------------------------------------------- hyperliquid replies

@@ -4,10 +4,14 @@
     "name": "Equinox",
     "mint": "",
     "initialSupply": 1000000000,
-    "tradingFeePct": 1,
+    "launchpad": "pump.fun",
+    "feeNote": "pump.fun's creator fee",
     "x": ""
   },
-  "profitSplit": { "buybackBurnPct": 70, "compoundPct": 30 },
+  "profitSplit": {
+    "buybackBurnPct": 70,
+    "compoundPct": 30
+  },
   "claimedBeforeTrackingSol": 0,
   "wallets": [
     {
@@ -16,7 +20,7 @@
       "role": "fees",
       "chain": "solana",
       "address": "",
-      "note": "The 1% trading fee is claimed here, then sent to the desks."
+      "note": "pump.fun pays $EQX's creator fee here in SOL. It's claimed and sent on to the desks."
     },
     {
       "id": "buyback",
@@ -33,7 +37,10 @@
       "chain": "hyperliquid",
       "address": "",
       "depositedUsd": 500,
-      "note": "Hyperliquid: the high-funding or low-funding leg of each pair."
+      "note": "Hyperliquid: fees arrive as SOL through its Solana deposit address, then are sold for USDC.",
+      "route": "sol",
+      "routeShare": 50,
+      "solanaDeposit": ""
     },
     {
       "id": "desk-lighter",
@@ -42,7 +49,10 @@
       "chain": "lighter",
       "address": "",
       "depositedUsd": 500,
-      "note": "Lighter: the other leg, same size, opposite side."
+      "note": "Lighter: fees arrive as USDC straight from Solana through its deposit address.",
+      "route": "usdc",
+      "routeShare": 50,
+      "solanaDeposit": ""
     },
     {
       "id": "desk-c",

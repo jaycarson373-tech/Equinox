@@ -200,7 +200,6 @@ function WalletCard({ w }: { w: WalletView }) {
 
 function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t: Treasury | null; terr: string; cl: Claims | null }) {
   const split = cfg.profitSplit;
-  const fee = cfg.token.tradingFeePct;
   const all = t ? t.wallets : cfg.wallets.map(placeholder);
   const desks = all.filter((w) => w.role === "strategy");
   const treasuryWallets = all.filter((w) => w.role !== "strategy");
@@ -214,16 +213,16 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
           </div>
           <header className="hero-top">
             <a href="#/" aria-label="Equinox home"><Wordmark light /></a>
-            {BUY_URL ? <a className="btn white" href={BUY_URL} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className="btn white" aria-disabled="true">${SYMBOL} · SOON</span>}
+            {BUY_URL ? <a className="btn white" href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className="btn white" aria-disabled="true">${SYMBOL} · SOON</span>}
           </header>
           <div className="hero-body">
             <div className="hero-copy">
               <div className="products">
-                <span className="product on"><Wordmark light /> <em>|</em> <b>${SYMBOL}</b> × <small>SOLANA · {fee}% FEE</small></span>
+                <span className="product on"><Wordmark light /> <em>|</em> <b>${SYMBOL}</b> × <small>PUMP.FUN · SOLANA</small></span>
                 <span className="product"><b>DESK</b> × <small>HYPERLIQUID · LIGHTER</small></span>
               </div>
               <h1>Every trade funds<br />a market-neutral desk</h1>
-              <p className="lede">${SYMBOL} trades on Solana with a {fee}% fee. Every fee goes to a funding-arbitrage desk on Hyperliquid and Lighter. Its profit buys back and burns ${SYMBOL}, and the rest compounds.</p>
+              <p className="lede">${SYMBOL} launches on pump.fun. The creator fee from every trade goes to a funding-arbitrage desk on Hyperliquid and Lighter. Its profit buys back and burns ${SYMBOL}, and the rest compounds.</p>
               <a className="btn white arrow" href="#wallets">SEE THE WALLETS <span className="circle"><ArrowRight size={14} /></span></a>
               <CaBar />
             </div>
@@ -263,8 +262,8 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
         <h2 className="fade">From every trade to every burn</h2>
         <div className="flowline">
           {[
-            [<Coins key="a" size={18} />, `${fee}% trading fee`, `Every buy and sell of $${SYMBOL} on Solana pays ${fee}%.`],
-            [<Landmark key="b" size={18} />, "Fee wallet", "Fees are claimed in SOL and sent to the desks as USDC."],
+            [<Coins key="a" size={18} />, "Creator fee", `pump.fun pays $${SYMBOL}'s creator fee on every buy and sell, in SOL.`],
+            [<Landmark key="b" size={18} />, "Fee wallet", "Fees are claimed and sent on: SOL to Hyperliquid, USDC to Lighter, both straight from Solana."],
             [<Repeat key="c" size={18} />, "Funding-arb desks", "Short where funding pays more, long where it pays less. Same size, no price bet."],
             [<Flame key="d" size={18} />, `${split.buybackBurnPct}% buyback & burn`, `Profit buys $${SYMBOL} on the open market and burns it.`],
             [<ArrowRight key="e" size={18} />, `${split.compoundPct}% compounds`, "The rest stays on the desks, so they trade bigger next time."],
@@ -392,7 +391,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
           <div className="nav-card">
             <span className="caps left">THE RULES</span>
             <ul className="rules">
-              <li><b>{fee}%</b> of every ${SYMBOL} trade funds the desks</li>
+              <li><b>100%</b> of ${SYMBOL}'s creator fees fund the desks</li>
               <li><b>{split.buybackBurnPct}%</b> of profit buys back and burns ${SYMBOL}</li>
               <li><b>{split.compoundPct}%</b> of profit compounds on the desks</li>
               <li><b>0</b> price bets: every position is hedged on a second venue</li>

@@ -43,7 +43,7 @@ function fakeFetch(opts: { sigs?: number } = {}) {
       if (body.type === "allMids") return ok({ SOL: "100" });
       if (body.type === "clearinghouseState" && !body.dex) return ok({ marginSummary: { accountValue: "520" }, assetPositions: [{ position: { coin: "NVDA", szi: "-2", positionValue: "360", unrealizedPnl: "-1.5" } }] });
       if (body.type === "clearinghouseState") return ok({ marginSummary: { accountValue: "10" }, assetPositions: [] });
-      if (body.type === "spotClearinghouseState") return ok({ balances: [{ coin: "USDC", total: "5" }] });
+      if (body.type === "spotClearinghouseState") return ok({ balances: [{ coin: "USDC", total: "5" }, { coin: "USOL", total: "0.5" }] });
       if (body.type === "userFunding") return ok([{ delta: { usdc: "1.25" } }, { delta: { usdc: "0.75" } }]);
     }
     if (url.includes("zklighter")) return ok({ accounts: [{ total_asset_value: "498", positions: [{ symbol: "NVDA", position: "2", sign: 1, position_value: "361", unrealized_pnl: "1.2" }] }] });
@@ -53,7 +53,7 @@ function fakeFetch(opts: { sigs?: number } = {}) {
 }
 
 const cfg: TreasuryConfig = {
-  token: { symbol: "EQX", name: "Equinox", mint: MINT, initialSupply: 1_000_000_000, tradingFeePct: 1 },
+  token: { symbol: "EQX", name: "Equinox", mint: MINT, initialSupply: 1_000_000_000, launchpad: "pump.fun" },
   profitSplit: { buybackBurnPct: 70, compoundPct: 30 },
   claimedBeforeTrackingSol: 0.5,
   wallets: [
@@ -75,14 +75,14 @@ describe("treasury", () => {
     expect(by.fees.usdc).toBe(50);
     expect(by.fees.valueUsd).toBe(300); // 2.5 SOL at $100 + 50 USDC
     expect(by.buyback.tokens).toBe(1234);
-    expect(by.hl.equityUsd).toBe(535); // 520 main + 10 xyz + 5 spot USDC
+    expect(by.hl.equityUsd).toBe(585); // 520 main + 10 xyz + 5 spot USDC + 0.5 USOL at $100
     expect(by.hl.fundingUsd).toBe(2);
     expect(by.hl.positions).toEqual([{ market: "NVDA", side: "short", sizeUsd: 360, pnlUsd: -1.5 }]);
     expect(by.li.equityUsd).toBe(498);
     expect(by.li.positions?.[0].side).toBe("long");
     expect(by.c.status).toBe("planned");
     expect(by.empty.status).toBe("not-set-up");
-    expect(t.desks).toMatchObject({ equityUsd: 1033, depositedUsd: 1000, pnlUsd: 33, fundingUsd: 2, live: 2, planned: 1 });
+    expect(t.desks).toMatchObject({ equityUsd: 1083, depositedUsd: 1000, pnlUsd: 83, fundingUsd: 2, live: 2, planned: 1 });
   });
 
   it("counts fee claims as inflows to the fee wallet, plus history before tracking", async () => {

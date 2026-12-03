@@ -6,9 +6,10 @@ export type Role = "fees" | "buyback" | "strategy";
 export type WalletSlot = {
   id: string; label: string; role: Role; chain: Chain; address: string;
   depositedUsd?: number; planned?: boolean; note?: string;
+  route?: "sol" | "usdc"; routeShare?: number; solanaDeposit?: string;
 };
 export type TreasuryConfig = {
-  token: { symbol: string; name: string; mint: string; initialSupply: number; tradingFeePct: number; x?: string };
+  token: { symbol: string; name: string; mint: string; initialSupply: number; launchpad?: string; feeNote?: string; x?: string };
   profitSplit: { buybackBurnPct: number; compoundPct: number };
   claimedBeforeTrackingSol: number;
   wallets: WalletSlot[];
@@ -133,7 +134,7 @@ export async function solInflow(c: Clients, address: string, maxTx = 300) {
 
 /** A Hyperliquid account: equity across the main and xyz perp books plus spot USDC, open positions,
  *  and funding received since `sinceMs`. */
-export async function hyperliquidDesk(c: Clients, address: string, sinceMs: number) {
+export async function hyperliquidDesk(c: Clients, address: string, sinceMs: number, solUsd = 0) {
   const [main, xyz, spot, funding] = await Promise.all([
     c.hl({ type: "clearinghouseState", user: address }),
     c.hl({ type: "clearinghouseState", user: address, dex: "xyz" }).catch(() => null),
@@ -146,8 +147,10 @@ export async function hyperliquidDesk(c: Clients, address: string, sinceMs: numb
     if (!s) continue;
     positions.push({ market: String(p.position.coin), side: s > 0 ? "long" : "short", sizeUsd: Math.abs(num(p.position.positionValue)), pnlUsd: num(p.position.unrealizedPnl) });
   }
-  const spotUsdc = num((spot?.balances ?? []).find((b: any) => b.coin === "USDC")?.total);
-  const equityUsd = num(main?.marginSummary?.accountValue) + num(xyz?.marginSummary?.accountValue) + spotUsdc;
+  const spotOf = (coin: string) => num((spot?.balances ?? []).find((b: any) => b.coin === coin)?.total);
+  // spot USDC, plus SOL bridged in from Solana (USOL) that the bot hasn't sold for USDC yet
+  const spotUsd = spotOf("USDC") + spotOf("USOL") * solUsd;
+  const equityUsd = num(main?.marginSummary?.accountValue) + num(xyz?.marginSummary?.accountValue) + spotUsd;
   const fundingUsd = (Array.isArray(funding) ? funding : []).reduce((a: number, f: any) => a + num(f.delta?.usdc), 0);
   return { equityUsd, fundingUsd, positions };
 }
@@ -189,7 +192,7 @@ export async function loadTreasury(cfg: TreasuryConfig, fetchImpl: Fetch, solana
       }
       if (w.chain === "hyperliquid") {
         if (!isEvmAddress(w.address)) throw new Error("Not an EVM address");
-        const d = await hyperliquidDesk(c, w.address, since);
+        const d = await hyperliquidDesk(c, w.address, since, solUsd);
         return { ...base, ...d, status: "live", valueUsd: d.equityUsd, explorer: `https://app.hyperliquid.xyz/explorer/address/${w.address}` };
       }
       if (w.chain === "lighter") {

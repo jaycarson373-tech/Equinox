@@ -5,6 +5,10 @@ key can trade but cannot withdraw. The bot gets the agent key and the main accou
 
 Collateral: xyz is a separate clearinghouse with USDC collateral. Turn on DEX abstraction for
 the account, or move USDC to the xyz dex, before the bot trades.
+
+Funding from Solana: $EQX's fees arrive as SOL through the account's Solana deposit address (Hyperliquid's
+Unit bridge), so they land on spot as USOL. `sweep_spot` sells USOL for USDC on the USOL/USDC book and then
+tries to move the USDC to perps. If the account doesn't let the agent key move it, the log says so.
 """
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ import math
 from .base import Fill, Position, TradingClient, VenueError
 
 DEX = "xyz"
+SPOT_COIN = "USOL"   # SOL bridged in from Solana by Unit
 
 
 def round_size(sz: float, sz_decimals: int) -> float:
@@ -77,10 +82,49 @@ class HyperliquidTrader(TradingClient):
         return parse_positions(self.info.user_state(self.address, DEX))
 
     def equity_usd(self) -> float:
-        """xyz account value plus USDC still sitting on the main perp dex."""
+        """xyz account value, plus USDC on the main perp dex, plus spot USDC and USOL still to be swept."""
         xyz = float(self.info.user_state(self.address, DEX)["marginSummary"]["accountValue"])
         main = float(self.info.user_state(self.address)["marginSummary"]["accountValue"])
-        return xyz + main
+        return xyz + main + self.spot_value_usd()
+
+    def _spot(self) -> tuple[dict[str, float], str | None, float, int]:
+        """(spot balances by coin, the USOL/USDC pair name, its mid, USOL's size decimals)."""
+        bal = {b["coin"]: float(b.get("total") or 0) for b in (self.info.spot_user_state(self.address) or {}).get("balances", [])}
+        meta = self.info.spot_meta()
+        tokens = {t["index"]: t for t in meta["tokens"]}
+        pair = next((u for u in meta["universe"] if tokens[u["tokens"][0]]["name"] == SPOT_COIN and tokens[u["tokens"][1]]["name"] == "USDC"), None)
+        if not pair:
+            return bal, None, 0.0, 0
+        name = pair["name"]
+        mid = float(self.info.all_mids().get(name, 0) or 0)
+        return bal, name, mid, int(tokens[pair["tokens"][0]]["szDecimals"])
+
+    def spot_value_usd(self) -> float:
+        try:
+            bal, _, mid, _ = self._spot()
+        except Exception:  # noqa: BLE001 - spot is a bonus to equity; never fail a step on it
+            return 0.0
+        return bal.get("USDC", 0.0) + bal.get(SPOT_COIN, 0.0) * mid
+
+    def sweep_spot(self, min_usd: float = 10.0, slippage_bps: float = 50.0) -> dict:
+        """Sell bridged-in USOL for USDC, then try to move spot USDC to perps. Returns what happened."""
+        bal, name, mid, dec = self._spot()
+        out: dict = {"usol": bal.get(SPOT_COIN, 0.0), "spot_usdc": bal.get("USDC", 0.0)}
+        if name and mid > 0 and out["usol"] * mid >= min_usd:
+            sz = round_size(out["usol"], dec)
+            px = float(f"{mid * (1 - slippage_bps / 10_000):.5g}")
+            filled, avg, _ = parse_fill(self.ex.order(name, False, sz, px, {"limit": {"tif": "Ioc"}}), name, "short")
+            out.update(sold_usol=filled, avg_px=avg, got_usdc=round(filled * avg, 2))
+            out["spot_usdc"] += filled * avg
+        usdc = math.floor(out["spot_usdc"] * 100) / 100
+        if usdc >= min_usd:
+            r = self.ex.usd_class_transfer(usdc, True)
+            if isinstance(r, dict) and r.get("status") == "ok":
+                out["moved_to_perps"] = usdc
+            else:
+                out["transfer_needed"] = usdc
+                out["transfer_error"] = str(r)[:200]
+        return out
 
     def set_leverage(self, symbol: str, leverage: float, isolated: bool = False) -> None:
         r = self.ex.update_leverage(int(leverage), symbol, is_cross=not isolated)

@@ -130,6 +130,14 @@ def run(cmd: str) -> None:
             nav = eng.nav_usd()
             log("step", nav_usd=round(nav, 2), **res)
             if time.time() - last_tick >= cfg.profit_every and not eng.stopped:
+                hl = venues.get(HL)
+                if cfg.live and hasattr(hl, "sweep_spot"):
+                    try:
+                        swept = hl.sweep_spot()
+                        if swept.get("sold_usol") or swept.get("moved_to_perps") or swept.get("transfer_needed"):
+                            log("sweep", venue=HL, **swept)
+                    except Exception as e:  # noqa: BLE001
+                        log("error", action="sweep", error=f"{type(e).__name__}: {e}")
                 burn, keep = ledger.split(nav, cfg.burn_pct)
                 event = "distribution_due" if burn + keep >= cfg.distribute_min_usd else "profit"
                 log(event, equity_usd=round(nav, 2), capital_usd=round(ledger.capital_usd, 2),

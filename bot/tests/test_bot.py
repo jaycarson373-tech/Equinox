@@ -232,6 +232,17 @@ def test_hl_round_size_and_parse():
 
 class FakeInfo:
     asset_to_sz_decimals = {110001: 3}
+    usol = 2.5
+
+    def spot_user_state(self, addr):
+        return {"balances": [{"coin": "USOL", "total": str(self.usol)}, {"coin": "USDC", "total": "4"}]}
+
+    def spot_meta(self):
+        return {"tokens": [{"index": 0, "name": "USDC", "szDecimals": 8}, {"index": 7, "name": "USOL", "szDecimals": 3}],
+                "universe": [{"name": "@156", "tokens": [7, 0]}]}
+
+    def all_mids(self):
+        return {"@156": "100"}
 
     def name_to_asset(self, name):
         return 110001
@@ -252,6 +263,10 @@ class FakeExchange:
     def _slippage_price(self, name, is_buy, slippage, px):
         return round(px * (1 + slippage if is_buy else 1 - slippage), 2)
 
+    def usd_class_transfer(self, amount, to_perp):
+        self.calls.append(("class", amount, to_perp))
+        return {"status": "ok"}
+
     def order(self, name, is_buy, sz, px, order_type, reduce_only=False):
         self.calls.append(("order", name, is_buy, sz, px, order_type, reduce_only))
         return {"status": "ok", "response": {"data": {"statuses": [{"filled": {"totalSz": str(sz), "avgPx": "400", "oid": 1}}]}}}
@@ -259,7 +274,7 @@ class FakeExchange:
 
 def test_hl_trader_order_flow():
     t = H.HyperliquidTrader(FakeExchange(), "0xabc", leverage=3)
-    assert t.equity_usd() == 1000
+    assert t.equity_usd() == 1254       # 700 xyz + 300 main + 254 spot (USOL and USDC)
     f = t.market("xyz:TSLA", "short", 1000.5, 400.0, slippage_bps=30, isolated=True)
     assert t.ex.calls[0] == ("lev", 3, "xyz:TSLA", False)
     _, name, is_buy, sz, px, ot, ro = t.ex.calls[1]
@@ -269,3 +284,21 @@ def test_hl_trader_order_flow():
     assert len([c for c in t.ex.calls if c[0] == "lev"]) == 1 and t.ex.calls[-1][-1] is True
     with pytest.raises(VenueError, match="below one lot"):
         t.market("xyz:TSLA", "long", 0.1, 400.0)
+
+
+def test_hl_sweeps_bridged_sol_into_perp_usdc():
+    ex = FakeExchange()
+    t = H.HyperliquidTrader(ex, "0xabc")
+    assert t.spot_value_usd() == 254                      # 2.5 USOL at $100 + 4 USDC
+    out = t.sweep_spot(min_usd=10)
+    sell = next(c for c in ex.calls if c[0] == "order")
+    assert sell[1] == "@156" and sell[2] is False and sell[3] == 2.5 and sell[4] < 100
+    assert out["sold_usol"] == 2.5 and out["moved_to_perps"] == 1004.0   # fake fills at 400
+    assert ("class", 1004.0, True) in ex.calls
+
+
+def test_hl_sweep_leaves_dust_alone():
+    ex = FakeExchange()
+    ex.info.usol = 0.01
+    out = H.HyperliquidTrader(ex, "0xabc").sweep_spot(min_usd=10)
+    assert "sold_usol" not in out and not any(c[0] == "order" for c in ex.calls)

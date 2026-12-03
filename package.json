@@ -7,7 +7,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "buyback": "tsx scripts/buyback-burn.ts"
+    "buyback": "tsx scripts/buyback-burn.ts",
+    "route": "tsx scripts/claim-and-route.ts"
   },
   "dependencies": {
     "lucide-react": "0.468.0",

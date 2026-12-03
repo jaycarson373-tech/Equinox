@@ -1,11 +1,12 @@
 # Equinox ($EQX)
 
-**Every trade funds a market-neutral desk.** $EQX trades on Solana with a 1% fee. The fees fund a
+**Every trade funds a market-neutral desk.** $EQX launches on pump.fun. Its creator fees fund a
 funding-arbitrage desk on Hyperliquid and Lighter (two more venues to come). Desk profit is split:
 **70% buys back and burns $EQX, 30% compounds** on the desks. Every wallet is public and shown live on the site.
 
 ```
- $EQX trade ──1%──▶ Fee wallet (SOL) ──▶ Desks: Hyperliquid + Lighter (+ Drift, Aster later)
+ $EQX trade ──creator fee──▶ Fee wallet (SOL) ─┬─ SOL ──▶ Hyperliquid desk (Unit deposit → USOL → sold for USDC)
+                                               └─ USDC ─▶ Lighter desk (Solana deposit address)
                                               │  short the venue paying more funding,
                                               │  long the other, same size: no price bet
                                               ▼
@@ -23,6 +24,7 @@ funding-arbitrage desk on Hyperliquid and Lighter (two more venues to come). Des
 | `api/opportunities.ts` | The live spread board: every Hyperliquid xyz perp matched to Lighter, with funding gap, price gap and depth. |
 | `src/` | The site (React + Vite). |
 | `bot/` | The desk: pairs trades across Hyperliquid and Lighter, keeps them hedged, and tracks profit and the 70/30 split. Paper mode by default. |
+| `scripts/claim-and-route.ts` | Claims the pump.fun creator fees (through PumpPortal) and sends them to the desks: SOL to Hyperliquid's Solana deposit address, USDC to Lighter's. Dry run by default. |
 | `scripts/buyback-burn.ts` | Buyback & burn: swaps the buyback wallet's SOL for $EQX on Jupiter, then burns every $EQX it holds. Dry run by default. |
 
 ## Run
@@ -36,16 +38,20 @@ pip install -r bot/requirements.txt && (cd bot && python -m pytest -q)
 
 ## Go live, in order
 
-1. **Launch $EQX on Solana** on a launchpad that pays the creator a 1% trading fee, with the **fee wallet** as the creator/fee receiver. Put the mint in `token.mint`.
-2. **Create the wallets** and paste their public addresses into `config/treasury.json`:
-   - `fees`: the fee wallet (Solana).
-   - `buyback`: a separate Solana wallet that only buys and burns.
-   - `desk-hl`: the Hyperliquid account address. `desk-lighter`: the Lighter account's L1 address (or account index).
-   - Set each desk's `depositedUsd` to what you funded it with (default $500 each).
-3. **Fund the desks**: claim fees, swap SOL to USDC, deposit to Hyperliquid and Lighter. Record each deposit for the profit ledger: `cd bot && python -m equinox_bot deposit 500 "desk A"`.
-4. **Run the desk** on a server (not Vercel): paper first, then `EQX_MODE=live`. See `bot/README.md`.
-5. **Deploy the site** on Vercel. Set `SOLANA_RPC` (a keyed RPC such as Helius) as a server-side env var.
-6. **Distribute profit** when the bot logs `distribution_due`: withdraw the burn share from the desks to the buyback wallet as SOL, run `LIVE=1 npm run buyback`, then `python -m equinox_bot distribute` to book it. The 30% stays on the desks.
+1. **Create the wallets.** A fee wallet and a buyback wallet on Solana; a Hyperliquid account and a Lighter account for the desks.
+2. **Launch $EQX on pump.fun from the fee wallet**, so it's the creator and pump.fun pays the creator fee to it. pump.fun sets that fee, not us: about 0.30% of volume on the bonding curve, and after graduation a rate that starts near 0.95% and falls toward 0.05% as market cap grows. Check pump.fun's current fee page before launch. Put the mint in `token.mint`.
+3. **Get each desk's Solana deposit address** and put it in `solanaDeposit`:
+   - Hyperliquid: Deposit → SOL. SOL sent there lands as USOL on spot; the bot sells it for USDC and moves it to perps.
+   - Lighter: Deposit → Solana → USDC (its universal deposit address; minimum 5 USDC).
+   `routeShare` splits the fees between them (50/50 by default).
+4. **Paste the public addresses** into `config/treasury.json`: `fees`, `buyback`, `desk-hl` (Hyperliquid address), `desk-lighter` (Lighter L1 address or account index). Set each desk's `depositedUsd` to what you've funded it with.
+5. **Route fees**: `FEE_KEY=... npm run route` shows the plan, `LIVE=1` claims and sends. Then record it: `cd bot && python -m equinox_bot deposit <usd> "fees routed"`. Run it on a schedule (e.g. daily cron) once you trust it.
+6. **Run the desk** on a server (not Vercel): paper first, then `EQX_MODE=live`. See `bot/README.md`.
+7. **Deploy the site** on Vercel with `SOLANA_RPC` (a keyed RPC such as Helius) set server-side.
+8. **Distribute profit** when the bot logs `distribution_due`: send the burn share to the buyback wallet as SOL, run `LIVE=1 npm run buyback`, then `python -m equinox_bot distribute`. The 30% stays on the desks.
+
+**Rebalancing between desks** goes over Arbitrum USDC: Hyperliquid withdraws USDC to Arbitrum, and Lighter takes Arbitrum USDC
+(and the other way round). Do it from the venues' apps when one desk runs low on margin.
 
 ## Keys (never in the repo, never in the site)
 
@@ -53,10 +59,11 @@ pip install -r bot/requirements.txt && (cd bot && python -m pytest -q)
 |---|---|---|
 | `HL_AGENT_KEY` | bot server | trade the Hyperliquid desk, **not withdraw** |
 | `LIGHTER_API_KEY` | bot server | trade the Lighter desk, withdraw only back to its own address |
+| `FEE_KEY` | wherever you run `npm run route` | claim fees and send them on. The script refuses any key that isn't the configured fee wallet |
 | `BUYBACK_KEY` | wherever you run `npm run buyback` | spend the buyback wallet. The script refuses any key that isn't the configured buyback address |
 | `SOLANA_RPC` | Vercel (server-side) | read-only RPC access |
 
-The fee wallet's key and the desks' main keys stay with you, offline. Withdrawing from a desk is a deliberate,
+The desks' main keys stay with you, offline. Withdrawing from a desk is a deliberate,
 manual step: that's what stops a leaked bot key from draining anything.
 
 ## Risks

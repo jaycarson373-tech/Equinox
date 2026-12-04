@@ -19,6 +19,15 @@ COMMODITIES = {"GOLD", "SILVER", "PLATINUM", "PALLADIUM", "COPPER", "CL", "BRENT
 FX = {"EUR"}
 INDEXES = {"SP500", "XYZ100", "EWY"}
 MAX_PRICE_MISMATCH = 0.03          # >3% apart means it isn't the same contract
+LIGHTER_TO_MARKET = {v: k for k, v in RENAMES.items()}
+
+
+def market_of(venue: str, symbol: str) -> str:
+    """The market a venue's symbol belongs to, from the symbol alone (no live data needed):
+    Hyperliquid "xyz:GOLD" and Lighter "XAU" are both "GOLD"."""
+    if venue == HL:
+        return symbol.removeprefix("xyz:")
+    return LIGHTER_TO_MARKET.get(symbol, symbol)
 
 
 def classify(base: str) -> str:

@@ -118,7 +118,8 @@ def parse_position(p: dict) -> Position | None:
     return Position(symbol=p["symbol"], side="long" if int(p.get("sign", 1)) > 0 else "short",
                     size_usd=value, entry=float(p.get("avg_entry_price") or 0),
                     mark=value / amt if amt else 0.0, upnl=float(p.get("unrealized_pnl") or 0),
-                    liquidation=liq if liq > 0 else None)
+                    liquidation=liq if liq > 0 else None, isolated=int(p.get("margin_mode") or 0) == 1,
+                    funding_usd=-float(p.get("total_funding_paid_out") or 0))
 
 
 
@@ -286,6 +287,11 @@ class LighterTrader(TradingClient):
         self._nonce_at = 0.0
         self._last_coi = 0
         self._lev_set: set[str] = set()
+        self.fill_polls = 12                 # read the position up to 12 times...
+        self.fill_poll_s = 0.5               # ...half a second apart, after each IOC
+        self._sleep = time.sleep
+        self._acct: dict | None = None
+        self._acct_at = 0.0
 
     @classmethod
     def from_keys(cls, private_key: str, account_index: int, api_key_index: int, data: LighterData,
@@ -326,6 +332,7 @@ class LighterTrader(TradingClient):
                 code = int(body.get("code", 0) or 0)
                 if code == 200:
                     self._nonce, self._nonce_at = nonce + 1, time.time()
+                    self._acct = None               # the account changes; don't serve a stale read
                     body.setdefault("tx_hash", tx_hash)
                     return body
                 self._nonce = None                  # rejected: nonce not consumed, re-sync next time
@@ -354,12 +361,17 @@ class LighterTrader(TradingClient):
                              f"({m['min_base']} base / ${m['min_quote']:.0f})")
 
     # --- reads --------------------------------------------------------------------------
-    def _account(self) -> dict:
+    def _account(self, fresh: bool = False) -> dict:
+        """The account, reused for 2 s between reads (Lighter allows 60 REST calls a minute per IP).
+        Fill checks and anything after an order read it fresh."""
+        if not fresh and self._acct is not None and time.time() - self._acct_at < 2.0:
+            return self._acct
         body = self.http.request("GET", "/account", params={"by": "index", "value": self.account_index})
         accts = body.get("accounts") or []
         if not accts:
             raise VenueError(f"lighter: account {self.account_index} not found")
-        return accts[0]
+        self._acct, self._acct_at = accts[0], time.time()
+        return self._acct
 
     def positions(self) -> list[Position]:
         return [p for p in (parse_position(x) for x in self._account().get("positions") or []) if p]
@@ -395,19 +407,52 @@ class LighterTrader(TradingClient):
             raise VenueError(f"lighter: ${size_usd:.2f} is below one lot of {symbol}")
         return self._market_units(m, side, base, ref_price, reduce_only, slippage_bps)
 
+    def _signed_units(self, symbol: str, size_decimals: int) -> int:
+        """Our position in `symbol` in integer base units, signed (short < 0)."""
+        for p in self._account(fresh=True).get("positions") or []:
+            if p.get("symbol") == symbol:
+                units = amount_units(p.get("position") or 0, size_decimals)
+                return units if int(p.get("sign", 1)) > 0 else -units
+        return 0
+
+    def _await_fill(self, m: dict, before: int, want: int) -> int:
+        """sendTx code 200 only means the sequencer took the order. An IOC that can't fill within its price
+        limit is cancelled, possibly after a partial fill, so read the position until it shows the fill:
+        all of it, or a partial amount that has stopped moving. Returns the filled base units (>= 0).
+        If the account never moves within the window, that's 0, and the caller unwinds the other leg; a
+        fill that shows up later is a leg with no partner, which the next steps close."""
+        filled, still = 0, 0
+        for _ in range(self.fill_polls):
+            self._sleep(self.fill_poll_s)
+            try:
+                delta = self._signed_units(m["symbol"], m["size_decimals"]) - before
+            except VenueError:
+                continue
+            moved = max(0, min(abs(want), delta if want > 0 else -delta))
+            if moved >= abs(want):
+                return abs(want)
+            if moved > filled:
+                filled, still = moved, 0
+            elif filled:
+                still += 1
+                if still >= 2:
+                    break
+        return filled
+
     def _market_units(self, m, side, base, ref_price, reduce_only, slippage_bps) -> Fill:
         is_ask = side == "short"
         px = price_units(worst_price(ref_price, side, slippage_bps), m["price_decimals"], up=not is_ask)
+        before = self._signed_units(m["symbol"], m["size_decimals"])
         res, coi = self._order(m, base, px, is_ask,
                                order_type=ORDER_MARKET, tif=TIF_IOC, reduce_only=reduce_only)
-        # sendTx code 200 = accepted, not filled: an IOC that cannot fill within the price
-        # limit is cancelled by the sequencer. Fill price is reported as ref_price.
+        filled = self._await_fill(m, before, -base if is_ask else base)
+        # The fill price isn't in the reply; ref_price stands in (the limit bounds it within slippage).
         return Fill(symbol=m["symbol"], side=side, price=ref_price,
-                    size_usd=base / 10 ** m["size_decimals"] * ref_price,
-                    order_id=str(res.get("tx_hash") or coi), raw=res)
+                    size_usd=filled / 10 ** m["size_decimals"] * ref_price,
+                    order_id=str(res.get("tx_hash") or coi), raw={**res, "filled_units": filled, "wanted_units": base})
 
     def close(self, symbol, ref_price) -> Fill | None:
-        for p in self._account().get("positions") or []:
+        for p in self._account(fresh=True).get("positions") or []:
             pos = parse_position(p)
             if pos and pos.symbol == symbol:
                 m = self.data.market(symbol)

@@ -65,9 +65,13 @@ def opp(market="TSLA", hl_f=0.00004, li_f=0.0, hl_px=400.0, li_px=400.0, liq=5_0
                        liquidity_usd=liq)
 
 
+FAST = {"min_history_minutes": 0, "exit_confirm_minutes": 0, "stray_confirm": 1}
+
+
 def engine(cash=10_000.0, **cfg) -> Engine:
-    c = Config(**cfg)
-    return Engine(c, {HL: PaperVenue(HL, cash, 0, 0), LIGHTER: PaperVenue(LIGHTER, cash, 0, 0)})
+    """Paper venues, with the history and time gates off unless a test turns them on."""
+    c = Config(**{**FAST, **cfg})
+    return Engine(c, {HL: PaperVenue(HL, cash, 0, 0), LIGHTER: PaperVenue(LIGHTER, cash, 0, 0)}, sleep=lambda s: None)
 
 
 def sides(e: Engine) -> dict:
@@ -120,28 +124,38 @@ def test_orphan_leg_is_closed():
     assert sides(e) == {}
 
 
+class Clock:
+    """Steps a minute apart, so the funding average follows the latest rate (tiny smoothing window)."""
+    def __init__(self):
+        self.t = 1_000_000.0
+
+    def __call__(self):
+        self.t += 60
+        return self.t
+
+
 def test_exit_needs_confirmation():
-    e = engine(exit_confirm=3)
-    e.step([opp()])
+    e, now = engine(exit_confirm=3, funding_smooth_hours=1e-6), Clock()
+    e.step([opp()], now=now())
     faded = [opp(hl_f=0.000001)]
-    e.step(faded)
-    e.step(faded)
+    e.step(faded, now=now())
+    e.step(faded, now=now())
     assert len(sides(e)) == 2
-    e.step([opp()])                                           # recovers: votes reset
-    e.step(faded)
-    e.step(faded)
+    e.step([opp()], now=now())                                # recovers: votes reset
+    e.step(faded, now=now())
+    e.step(faded, now=now())
     assert len(sides(e)) == 2
-    e.step(faded)
+    e.step(faded, now=now())
     assert sides(e) == {}
 
 
 def test_flipped_funding_exits():
-    e = engine(exit_confirm=1)
-    e.step([opp()])
+    e, now = engine(exit_confirm=1, funding_smooth_hours=1e-6), Clock()
+    e.step([opp()], now=now())
     flipped = [opp(hl_f=0.0, li_f=0.00004)]                    # now the short side pays
-    e.step(flipped)
+    e.step(flipped, now=now())
     assert sides(e) == {}                                     # closed, not reopened in the same step
-    e.step(flipped)
+    e.step(flipped, now=now())
     assert sides(e)[(LIGHTER, "TSLA")][0] == "short"          # next step it opens the other way
 
 
@@ -198,12 +212,16 @@ def test_ledger_splits_profit_and_compounds_the_rest():
     led.deposit(1000)                       # two desks of $500 from the trading fee
     assert led.split(990, 70) == (0, 0)     # below capital: nothing to distribute
     assert led.split(1100, 70) == (70.0, 30.0)
-    e = led.distribute(1100, 70)
+    # README order: the burn share leaves the desks first (equity 1100 -> 1030), then it's booked
+    led.check_distribution(1030, 70, 70)
+    e = led.distribute(70, 70)
     assert e["burn_usd"] == 70 and e["compound_usd"] == 30
     assert led.capital_usd == 1030          # the compound share is capital now
-    assert led.profit(1030) == 0            # after the burn share leaves, profit is back to zero
-    with pytest.raises(ValueError):
-        led.distribute(1030, 70)
+    assert led.profit(1030) == 0            # no phantom profit left behind
+    assert led.split(1030, 70) == (0, 0)
+    assert (led.burned_usd, led.compounded_usd, led.deposited_usd) == (70, 30, 1000)
+    with pytest.raises(ValueError, match="Withdraw first"):
+        led.check_distribution(1030, 70, 70)  # a second booking of the same burn has no profit behind it
     assert Ledger.load(led.dump()).capital_usd == 1030
 
 
@@ -237,8 +255,14 @@ class FakeInfo:
     def spot_user_state(self, addr):
         return {"balances": [{"coin": "USOL", "total": str(self.usol)}, {"coin": "USDC", "total": "4"}]}
 
+    mode = "default"
+
+    def post(self, path, body):
+        assert body["type"] == "userAbstraction"
+        return self.mode
+
     def spot_meta(self):
-        return {"tokens": [{"index": 0, "name": "USDC", "szDecimals": 8}, {"index": 7, "name": "USOL", "szDecimals": 3}],
+        return {"tokens": [{"index": 0, "name": "USDC", "szDecimals": 8, "tokenId": "0xusdc"}, {"index": 7, "name": "USOL", "szDecimals": 3}],
                 "universe": [{"name": "@156", "tokens": [7, 0]}]}
 
     def all_mids(self):
@@ -263,8 +287,8 @@ class FakeExchange:
     def _slippage_price(self, name, is_buy, slippage, px):
         return round(px * (1 + slippage if is_buy else 1 - slippage), 2)
 
-    def usd_class_transfer(self, amount, to_perp):
-        self.calls.append(("class", amount, to_perp))
+    def send_asset(self, destination, source_dex, destination_dex, token, amount):
+        self.calls.append(("send", destination, source_dex, destination_dex, token, amount))
         return {"status": "ok"}
 
     def order(self, name, is_buy, sz, px, order_type, reduce_only=False):
@@ -275,6 +299,7 @@ class FakeExchange:
 def test_hl_trader_order_flow():
     t = H.HyperliquidTrader(FakeExchange(), "0xabc", leverage=3)
     assert t.equity_usd() == 1254       # 700 xyz + 300 main + 254 spot (USOL and USDC)
+    assert t.margin_usd() == 700        # but only the xyz dex is margin by default
     f = t.market("xyz:TSLA", "short", 1000.5, 400.0, slippage_bps=30, isolated=True)
     assert t.ex.calls[0] == ("lev", 3, "xyz:TSLA", False)
     _, name, is_buy, sz, px, ot, ro = t.ex.calls[1]
@@ -286,15 +311,42 @@ def test_hl_trader_order_flow():
         t.market("xyz:TSLA", "long", 0.1, 400.0)
 
 
-def test_hl_sweeps_bridged_sol_into_perp_usdc():
+def test_hl_sweep_sells_usol_and_asks_for_the_transfer_with_an_agent_key():
     ex = FakeExchange()
     t = H.HyperliquidTrader(ex, "0xabc")
     assert t.spot_value_usd() == 254                      # 2.5 USOL at $100 + 4 USDC
     out = t.sweep_spot(min_usd=10)
     sell = next(c for c in ex.calls if c[0] == "order")
     assert sell[1] == "@156" and sell[2] is False and sell[3] == 2.5 and sell[4] < 100
-    assert out["sold_usol"] == 2.5 and out["moved_to_perps"] == 1004.0   # fake fills at 400
-    assert ("class", 1004.0, True) in ex.calls
+    assert out["sold_usol"] == 2.5                        # fake fills at 400
+    assert not any(c[0] == "send" for c in ex.calls)      # an agent key can't sign transfers: never tried
+    acts = t.action_needed()
+    assert [(a["from"], a["to"], a["usd"]) for a in acts] == [("spot", "xyz", 1004.0), ("perp", "xyz", 300.0)]
+    assert "main wallet" in acts[0]["message"]
+
+
+def test_hl_sweep_moves_usdc_to_xyz_when_signed_by_the_main_wallet():
+    ex = FakeExchange()
+    ex.wallet = type("W", (), {"address": "0xABC"})()
+    t = H.HyperliquidTrader(ex, "0xabc")
+    out = t.sweep_spot(min_usd=10)
+    assert ("send", "0xabc", "spot", "xyz", "USDC:0xusdc", 1004.0) in ex.calls
+    assert ("send", "0xabc", "", "xyz", "USDC:0xusdc", 300.0) in ex.calls
+    assert t.action_needed() == [] and len(out["moved"]) == 2
+
+
+def test_hl_margin_counts_only_usable_collateral():
+    ex = FakeExchange()
+    t = H.HyperliquidTrader(ex, "0xabc")
+    assert t.equity_usd() == 1254                         # the ledger sees everything
+    assert t.margin_usd() == 700                          # default mode: only the xyz dex
+    t._mode = "dexAbstraction"
+    assert t.margin_usd() == 1000                         # main-dex USDC is pulled into xyz orders
+    t._mode = "unifiedAccount"
+    assert t.margin_usd() == 1000                         # max(perp books, spot USDC 4); never USOL
+    ex.info.mode, t._mode = "unifiedAccount", None
+    t.sweep_spot(min_usd=10)
+    assert t.action_needed() == []                        # unified: spot USDC is already collateral
 
 
 def test_hl_sweep_leaves_dust_alone():

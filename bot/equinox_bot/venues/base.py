@@ -29,6 +29,8 @@ class Position:
     mark: float = 0.0
     upnl: float = 0.0
     liquidation: float | None = None
+    isolated: bool = False       # isolated margin: shrinking the position doesn't move its liquidation price
+    funding_usd: float = 0.0     # funding received on this position since it opened (negative = paid)
 
 
 @dataclass
@@ -98,6 +100,14 @@ class TradingClient:
 
     def equity_usd(self) -> float:
         raise NotImplementedError
+
+    def margin_usd(self) -> float:
+        """Collateral the bot can actually trade with on this venue. Defaults to equity."""
+        return self.equity_usd()
+
+    def action_needed(self) -> list[dict]:
+        """Things only the operator can do (e.g. move funds with the main wallet). Empty when none."""
+        return []
 
     def market(self, symbol: str, side: str, size_usd: float, ref_price: float, *,
                reduce_only: bool = False, slippage_bps: float = 30.0) -> Fill:

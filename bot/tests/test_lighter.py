@@ -134,10 +134,47 @@ def test_quotes():
 
 
 
-def _trader(replies, **routes):
+class FakeAccount:
+    """A Lighter account whose position moves when an order is sent: by `fill` of the order's size
+    (1.0 = full fill, 0.5 = partial, 0 = the IOC was cancelled), after `lag` reads."""
+
+    def __init__(self, signer, fill=1.0, lag=0, positions=None):
+        self.signer, self.fill, self.lag = signer, fill, lag
+        self.units = dict(positions or {})          # symbol -> signed base units (ETH: 4 decimals)
+        self.seen_orders = 0
+        self.pending: list[tuple[int, str, int]] = []
+
+    def __call__(self, params):
+        orders = [o for o in self.signer.orders if "base" in o]
+        for o in orders[self.seen_orders:]:
+            sym = {0: "ETH", 1: "BTC"}[o["market"]]
+            delta = int(o["base"] * self.fill) * (-1 if o["is_ask"] else 1)
+            self.pending.append((self.lag, sym, delta))
+        self.seen_orders = len(orders)
+        still = []
+        for wait, sym, delta in self.pending:
+            if wait <= 0:
+                self.units[sym] = self.units.get(sym, 0) + delta
+            else:
+                still.append((wait - 1, sym, delta))
+        self.pending = still
+        dec = {"ETH": 4, "BTC": 5}
+        pos = [{"symbol": s, "market_id": 0 if s == "ETH" else 1, "sign": 1 if u >= 0 else -1,
+                "position": f"{abs(u) / 10 ** dec[s]:.{dec[s]}f}", "avg_entry_price": "1700",
+                "position_value": f"{abs(u) / 10 ** dec[s] * 1700:.6f}", "unrealized_pnl": "0",
+                "liquidation_price": "0"} for s, u in self.units.items() if u]
+        return {"accounts": [{"total_asset_value": "500", "positions": pos}]}
+
+
+def _trader(replies, fill=1.0, lag=0, positions=None, **routes):
+    signer = FakeSigner()
+    acct = FakeAccount(signer, fill, lag, positions)
+    routes.setdefault("/account", acct)
     d = _data(**routes)
     d.http.s = FakeSession(replies)
-    return L.LighterTrader(FakeSigner(), d), d
+    t = L.LighterTrader(signer, d)
+    t._sleep = lambda s: None
+    return t, d
 
 
 def test_market_order_payload():
@@ -189,6 +226,25 @@ def test_close_uses_exact_position_reduce_only():
     assert o["base"] == 123 and o["reduce_only"] is True and o["is_ask"] is True and f.side == "short"
     assert o["price"] == L.price_units(1720.0 * 0.992, 2, up=False)
     assert t.close("BTC", 60000.0) is None
+
+
+def test_ioc_fill_is_read_from_the_position():
+    t, _ = _trader([{"code": 200}], fill=1.0, lag=2)
+    f = t.market("ETH", "long", 15.0, 1722.61)                # 87 units, shows up after two reads
+    assert f.raw["filled_units"] == 87 and f.size_usd == pytest.approx(0.0087 * 1722.61)
+
+
+def test_ioc_that_does_not_fill_reports_zero():
+    t, _ = _trader([{"code": 200}], fill=0.0)
+    f = t.market("ETH", "short", 20.0, 1722.61)
+    assert f.size_usd == 0 and f.raw["filled_units"] == 0     # accepted by sendTx, cancelled unfilled
+
+
+def test_ioc_partial_fill_reports_what_filled():
+    t, _ = _trader([{"code": 200}], fill=0.5, positions={"ETH": 1000})
+    f = t.market("ETH", "short", 20.0, 1722.61)               # 116 units asked, 58 filled
+    assert f.raw["wanted_units"] == 116 and f.raw["filled_units"] == 58
+    assert f.size_usd == pytest.approx(0.0058 * 1722.61)
 
 
 def test_post_only_and_leverage():

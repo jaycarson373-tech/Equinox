@@ -20,7 +20,7 @@
       "role": "fees",
       "chain": "solana",
       "address": "",
-      "note": "pump.fun pays $EQX's creator fee here in SOL. It's claimed and sent on to the desks."
+      "note": "Receives $EQX's creator fee from pump.fun, in SOL. Claims it and sends it to the desks."
     },
     {
       "id": "buyback",
@@ -28,7 +28,7 @@
       "role": "buyback",
       "chain": "solana",
       "address": "",
-      "note": "Receives the burn share of profits, buys EQX on the open market and burns it."
+      "note": "Receives 70% of desk profit. Buys $EQX on the open market and burns it."
     },
     {
       "id": "desk-hl",
@@ -37,7 +37,7 @@
       "chain": "hyperliquid",
       "address": "",
       "depositedUsd": 500,
-      "note": "Hyperliquid: fees arrive as SOL through its Solana deposit address, then are sold for USDC.",
+      "note": "Hyperliquid. Fees arrive as SOL and are sold for USDC.",
       "route": "sol",
       "routeShare": 50,
       "solanaDeposit": ""
@@ -49,7 +49,7 @@
       "chain": "lighter",
       "address": "",
       "depositedUsd": 500,
-      "note": "Lighter: fees arrive as USDC straight from Solana through its deposit address.",
+      "note": "Lighter. Fees arrive as USDC, straight from Solana.",
       "route": "usdc",
       "routeShare": 50,
       "solanaDeposit": ""
@@ -61,7 +61,7 @@
       "chain": "drift",
       "address": "",
       "planned": true,
-      "note": "Third venue, coming once the first two desks are live."
+      "note": "Drift. Next, once the first two desks are live."
     },
     {
       "id": "desk-d",
@@ -70,7 +70,7 @@
       "chain": "aster",
       "address": "",
       "planned": true,
-      "note": "Fourth venue, for more pairs and better gaps."
+      "note": "Aster. More pairs, more gaps. Next."
     }
   ]
 }

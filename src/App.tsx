@@ -254,10 +254,10 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
                 <span className="product on"><Wordmark light /> <em>|</em> <b>${SYMBOL}</b> × <small>PUMP.FUN · SOLANA</small></span>
                 <span className="product"><b>DESK</b> × <small>HYPERLIQUID · LIGHTER</small></span>
               </div>
-              <h1>Every trade funds<br />a market-neutral desk</h1>
-              <p className="lede">${SYMBOL} launches on pump.fun. The creator fee from every trade goes to a funding-arbitrage desk on Hyperliquid and Lighter. Its profit buys back and burns ${SYMBOL}, and the rest compounds.</p>
+              <h1>Every trade<br />funds the desk.</h1>
+              <p className="lede">${SYMBOL}'s creator fees fund a market-neutral desk on Hyperliquid and Lighter. {cfg.profitSplit.buybackBurnPct}% of its profit buys and burns ${SYMBOL}. {cfg.profitSplit.compoundPct}% stays on the desk.</p>
               <div className="hero-ctas">
-                <a className="btn white arrow" href="#wallets">SEE THE WALLETS <span className="circle"><ArrowRight size={14} /></span></a>
+                <a className="btn white arrow" href="#wallets">VIEW THE WALLETS <span className="circle"><ArrowRight size={14} /></span></a>
                 <a className="btn glass" href="#/docs">HOW IT WORKS</a>
               </div>
               <CaBar />
@@ -295,14 +295,14 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
 
       <section className="sec center" id="how">
         <Pill>WHERE THE MONEY GOES</Pill>
-        <h2 className="fade">From every trade to every burn</h2>
+        <h2 className="fade">Follow the fees.</h2>
         <div className="flowline">
           {[
-            [<Coins key="a" size={18} />, "Creator fee", `pump.fun pays $${SYMBOL}'s creator fee on every buy and sell, in SOL.`],
-            [<Landmark key="b" size={18} />, "Fee wallet", "Fees are claimed and sent on: SOL to Hyperliquid, USDC to Lighter, both straight from Solana."],
-            [<Repeat key="c" size={18} />, "Funding-arb desks", "Short where funding pays more, long where it pays less. Same size, no price bet."],
-            [<Flame key="d" size={18} />, `${split.buybackBurnPct}% buyback & burn`, `Profit buys $${SYMBOL} on the open market and burns it.`],
-            [<ArrowRight key="e" size={18} />, `${split.compoundPct}% compounds`, "The rest stays on the desks, so they trade bigger next time."],
+            [<Coins key="a" size={18} />, "Creator fee", `pump.fun pays it on every $${SYMBOL} trade, in SOL.`],
+            [<Landmark key="b" size={18} />, "Fee wallet", "Claims the fees. Sends SOL to Hyperliquid and USDC to Lighter."],
+            [<Repeat key="c" size={18} />, "The desks", "Short where funding is high. Long where it's low. Same size."],
+            [<Flame key="d" size={18} />, `${split.buybackBurnPct}% burned`, `Profit buys $${SYMBOL} on the open market. Then it's burned.`],
+            [<ArrowRight key="e" size={18} />, `${split.compoundPct}% compounds`, "The rest stays on the desks and trades next time."],
           ].map(([icon, h, p], i) => (
             <div className="fstep" key={i}>
               <span className="fnum">{icon}</span>
@@ -311,17 +311,17 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
             </div>
           ))}
         </div>
-        <a className="text-link" href="#/docs?s=flow">Read the full walkthrough →</a>
+        <a className="text-link" href="#/docs?s=flow">Read how it works →</a>
       </section>
 
       <section className="sec" id="wallets">
         <div className="split-head">
           <div>
             <Pill>THE WALLETS</Pill>
-            <h2 className="fade">Every wallet,<br />balance on show</h2>
+            <h2 className="fade">See every<br />wallet.</h2>
           </div>
           <div className="right-col">
-            <p className="muted">These are all of Equinox's wallets. Each balance is read live, and a wallet shows its address as soon as it's set up.</p>
+            <p className="muted">Every Equinox wallet, read live. Each address appears as its wallet goes live.</p>
             <span className="live-pill"><i /> LIVE <em>|</em> UPDATES {t ? ago(t.updatedAt).toUpperCase() : "…"}</span>
           </div>
         </div>
@@ -335,18 +335,18 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
         <div className="split-head">
           <div>
             <Pill>INSIDE THE DESK</Pill>
-            <h2 className="fade">Two engines,<br />one neutral book</h2>
+            <h2 className="fade">Inside<br />the desk.</h2>
           </div>
           <div className="right-col">
-            <p className="muted">The desk holds the same market on two venues, one side each, so price moves cancel and the gaps pay.</p>
+            <p className="muted">One market. Two venues. Opposite sides. Price moves cancel. The gap pays.</p>
             <span className="live-pill"><i /> LIVE <em>|</em> UPDATES {feed ? ago(feed.updatedAt).toUpperCase() : "…"}</span>
           </div>
         </div>
         <div className="engine-grid">
           <div className="engine-card">
             {[
-              ["ENGINE 01", "Funding arbitrage", <FundingBanner key="1" />, "SHORT THE VENUE THAT PAYS MORE FUNDING, LONG THE OTHER, COLLECT THE GAP HOURLY"],
-              ["ENGINE 02", "Cross-venue spread", <SpreadBanner key="2" />, "SAME MARKET, TWO VENUES: SELL THE RICH ONE, BUY THE CHEAP ONE, CLOSE WHEN THEY MEET"],
+              ["ENGINE 01", "Funding arbitrage", <FundingBanner key="1" />, "SHORT THE VENUE PAYING MORE FUNDING. LONG THE OTHER. COLLECT THE GAP EVERY HOUR."],
+              ["ENGINE 02", "Cross-venue spread", <SpreadBanner key="2" />, "SAME MARKET, TWO PRICES. SELL THE RICH SIDE. BUY THE CHEAP SIDE. CLOSE WHEN THEY MEET."],
             ].map(([k, h, art, cap]) => (
               <div className="engine" key={k as string}>
                 <Pill>{k}</Pill>
@@ -366,7 +366,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
           </div>
           <div className="net-card">
             <span className="pill glass">TODAY'S BEST GAPS</span>
-            <p>Average of the top 5 liquid pairs, a year, before costs</p>
+            <p>Average funding gap of the top 5 liquid pairs. Yearly, before costs.</p>
             <span className="net">+{feed ? feed.summary.topFiveGapApr.toFixed(2) : "—"}%</span>
           </div>
         </div>
@@ -389,7 +389,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
         <div className="split-head">
           <div>
             <Pill>LIVE SPREADS</Pill>
-            <h2 className="fade">What the desk sees right now</h2>
+            <h2 className="fade">See what<br />the desk sees.</h2>
           </div>
         </div>
         <Board feed={feed} err={ferr} limit={10} />
@@ -397,13 +397,13 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
 
       <section className="sec center">
         <Pill>VENUES</Pill>
-        <h2 className="fade">Two desks live, two on the way</h2>
+        <h2 className="fade">Two venues live. Two next.</h2>
         <div className="venues four">
           {[
-            ["HL", "Hyperliquid", "Desk A · HIP-3 stock, metal and FX perps", false],
-            ["LT", "Lighter", "Desk B · zero-fee perp DEX", false],
-            ["DR", "Drift", "Desk C · Solana perps, coming", true],
-            ["AS", "Aster", "Desk D · more pairs, coming", true],
+            ["HL", "Hyperliquid", "Desk A · Stock, metal and FX perps. Live.", false],
+            ["LT", "Lighter", "Desk B · Zero trading fees. Live.", false],
+            ["DR", "Drift", "Desk C · Solana perps. Next.", true],
+            ["AS", "Aster", "Desk D · More pairs, more gaps. Next.", true],
           ].map(([m, n, d, soon]) => (
             <div className={`venue-card ${soon ? "soon-card" : ""}`} key={n as string}>
               <span className="venue-mark">{m}</span>
@@ -417,8 +417,8 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
         <div className="proof-inner">
           <div className="proof-copy">
             <span className="pill">CHECK IT YOURSELF</span>
-            <h2>Nothing hidden</h2>
-            <p>Every wallet above is public. Claims land in the fee wallet, desk equity comes straight from Hyperliquid and Lighter, and every burn lowers ${SYMBOL}'s on-chain supply. The desks' keys can trade but can't withdraw. Moving profit to the burn wallet is a deliberate step, and you can see it here when it happens.</p>
+            <h2>Check it<br />yourself.</h2>
+            <p>Every wallet is public. Claims land in the fee wallet. Desk equity comes straight from Hyperliquid and Lighter. Every burn lowers ${SYMBOL}'s supply on chain. The desk's keys can trade. They can't withdraw.</p>
             {BUY_URL ? (
               <a className="btn glass arrow" href={`https://solscan.io/token/${MINT}`} target="_blank" rel="noreferrer">${SYMBOL} ON SOLSCAN <span className="circle"><ArrowRight size={14} /></span></a>
             ) : (
@@ -426,7 +426,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
             )}
           </div>
           <div className="nav-card">
-            <span className="caps left">THE RULES</span>
+            <span className="caps left">KNOW THE RULES</span>
             <ul className="rules">
               <li><b>100%</b> of ${SYMBOL}'s creator fees fund the desks</li>
               <li><b>{split.buybackBurnPct}%</b> of profit buys back and burns ${SYMBOL}</li>
@@ -456,7 +456,7 @@ export default function App() {
           <nav className="foot-nav" aria-label="Footer">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}{X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X ↗</a>}{MINT && <a href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">pump.fun ↗</a>}{MINT && <a href={`https://dexscreener.com/solana/${MINT}`} target="_blank" rel="noreferrer">DexScreener ↗</a>}</nav>
         </div>
         <div className="foot-right">
-          <span>${SYMBOL} is a memecoin, not an investment. Perps carry risk: venues can fail and gaps can close against the desk. Past fees and profit don't promise future ones.</span>
+          <span>${SYMBOL} is a memecoin, not an investment. Perps carry risk. Past profit doesn't promise future profit.</span>
           <span>© 2026 EQUINOX</span>
         </div>
       </footer>

@@ -8,6 +8,8 @@ export type WalletSlot = {
   id: string; label: string; role: Role; chain: Chain; address: string;
   depositedUsd?: number; planned?: boolean; note?: string;
   route?: "sol" | "usdc"; routeShare?: number; solanaDeposit?: string;
+  /** set when the address can't be trusted (a key and an override disagree); the wallet is shown as an error */
+  issue?: string;
 };
 export type TreasuryConfig = {
   token: { symbol: string; name: string; mint: string; initialSupply: number; launchpad?: string; feeNote?: string; x?: string };
@@ -48,6 +50,8 @@ export type Treasury = {
   pairs: PairView[];
   bot: BotStatus | null;
   wallets: WalletView[];
+  /** what's still missing or inconsistent in the deployment's setup (public facts only) */
+  setup?: { launched: boolean; issues: string[]; notes: string[] };
 };
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -277,6 +281,7 @@ export async function loadTreasury(cfg: TreasuryConfig, fetchImpl: Fetch, solana
 
   const wallets: WalletView[] = await Promise.all(cfg.wallets.map(async (w): Promise<WalletView> => {
     const base: WalletView = { ...w, status: w.planned ? "planned" : "not-set-up", valueUsd: 0 };
+    if (w.issue) return { ...base, status: "error", error: w.issue };
     if (w.planned && !w.address) return base;
     if (!w.address) return base;
     try {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Copy, Check, ExternalLink, Flame, Repeat, Coins, Landmark } from "lucide-react";
 import cfg from "../config/treasury.json";
 import { FundingBanner, SpreadBanner, DeltaTile, EquitiesArt, CommoditiesArt, FxArt } from "./art.js";
@@ -11,9 +11,11 @@ type Opp = {
 };
 type Feed = { updatedAt: number; summary: { markets: number; classes: Record<string, number>; topFiveGapApr: number }; opportunities: Opp[] };
 
-const MINT = cfg.token.mint;
 const SYMBOL = cfg.token.symbol;
-const BUY_URL = MINT ? `https://jup.ag/swap/SOL-${MINT}` : "";
+/** $EQX's mint: empty until launch. The server finds it on chain (the fee wallet's pump.fun coin) and sends it with
+ *  the treasury; until that arrives, config's token.mint (empty unless set by hand). */
+const MintContext = createContext<string>(cfg.token.mint);
+const useMint = () => useContext(MintContext);
 const usd = (n: number) => {
   const a = Math.abs(n), s = n < 0 ? "−" : "";
   return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(2)}`;
@@ -65,13 +67,14 @@ const XMark = () => <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden=
 
 /** Wordmark, page links, X and the buy button. `light` on the dark hero, dark on the light docs page. */
 function TopNav({ light }: { light: boolean }) {
+  const MINT = useMint();
   return (
     <header className={`hero-top ${light ? "" : "plain"}`}>
       <a href="#/" aria-label="Equinox home"><Wordmark light={light} /></a>
       <nav className="topnav" aria-label="Sections">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}</nav>
       <div className="top-right">
         {X_URL && <a className={`xbtn ${light ? "" : "dark"}`} href={X_URL} target="_blank" rel="noreferrer" aria-label="Equinox on X"><XMark /></a>}
-        {BUY_URL ? <a className={`btn ${light ? "white" : "dark"}`} href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className={`btn ${light ? "white" : "dark"}`} aria-disabled="true">${SYMBOL} · SOON</span>}
+        {MINT ? <a className={`btn ${light ? "white" : "dark"}`} href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className={`btn ${light ? "white" : "dark"}`} aria-disabled="true">${SYMBOL} · SOON</span>}
       </div>
     </header>
   );
@@ -108,6 +111,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 function CaBar() {
+  const MINT = useMint();
   return (
     <div className="ca-bar">
       <span className="caps">CA</span>
@@ -182,6 +186,7 @@ function WalletCard({ w }: { w: WalletView }) {
   const isDesk = w.role === "strategy";
   const Icon = w.role === "fees" ? Coins : w.role === "buyback" ? Flame : Landmark;
   const pnl = (w.equityUsd ?? 0) - (w.depositedUsd ?? 0);
+  const MINT = useMint();
   return (
     <article className={`wcard ${w.status}`}>
       <header>
@@ -221,7 +226,7 @@ function WalletCard({ w }: { w: WalletView }) {
           </>
         )
       ) : (
-        <p className="wempty">{w.status === "error" ? `Address set, but it can't be read right now: ${w.error}` : w.note}</p>
+        <p className="wempty">{w.status === "error" ? (w.issue ?? `Address set, but it can't be read right now: ${w.error}`) : w.note}</p>
       )}
       <footer>
         {w.address ? (
@@ -319,6 +324,7 @@ function BurnList({ b }: { b: Burns | null }) {
 
 function Home({ feed, ferr, t, terr, cl, hist, burns }: { feed: Feed | null; ferr: string; t: Treasury | null; terr: string; cl: Claims | null; hist: History | null; burns: Burns | null }) {
   const split = cfg.profitSplit;
+  const MINT = useMint();
   const all = t ? t.wallets : cfg.wallets.map(placeholder);
   const desks = all.filter((w) => w.role === "strategy");
   const treasuryWallets = all.filter((w) => w.role !== "strategy");
@@ -512,7 +518,7 @@ function Home({ feed, ferr, t, terr, cl, hist, burns }: { feed: Feed | null; fer
             <span className="pill">CHECK IT YOURSELF</span>
             <h2>Check it<br />yourself.</h2>
             <p>Every wallet is public. Claims land in the fee wallet. Desk equity comes straight from Hyperliquid and Lighter. Every burn lowers ${SYMBOL}'s supply on chain. The desk's keys can trade. They can't withdraw.</p>
-            {BUY_URL ? (
+            {MINT ? (
               <a className="btn glass arrow" href={`https://solscan.io/token/${MINT}`} target="_blank" rel="noreferrer">${SYMBOL} ON SOLSCAN <span className="circle"><ArrowRight size={14} /></span></a>
             ) : (
               <span className="btn glass">${SYMBOL} · LAUNCHING ON SOLANA</span>
@@ -540,8 +546,9 @@ export default function App() {
   const { data: cl } = usePoll<Claims>("/api/claims", 300_000);
   const { data: hist } = usePoll<History>("/api/history", 3_600_000);
   const { data: burns } = usePoll<Burns>("/api/burns", 600_000);
+  const MINT = t ? t.token.mint : cfg.token.mint; // the server's answer wins, empty included (a flagged mint)
   return (
-    <>
+    <MintContext.Provider value={MINT}>
       <main>{route.page === "docs"
         ? <div className="docs-page"><TopNav light={false} /><Suspense fallback={<p className="fine center-text">Loading the docs…</p>}><Docs section={route.section} /></Suspense></div>
         : <Home feed={feed} ferr={ferr} t={t} terr={terr} cl={cl} hist={hist} burns={burns} />}</main>
@@ -555,6 +562,6 @@ export default function App() {
           <span>© 2026 EQUINOX</span>
         </div>
       </footer>
-    </>
+    </MintContext.Provider>
   );
 }

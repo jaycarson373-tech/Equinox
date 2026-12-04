@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction, ComputeBudgetProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import { NATIVE_MINT, createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction, createSyncNativeInstruction, createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { checkTx, resolve, verifySimulation, JUPITER_PROGRAMS, CLAIM_PROGRAMS, PROGRAMS } from "../scripts/solana";
-import { clips, impactTooHigh, resolveMint } from "../scripts/buyback-burn";
+import { clips, impactTooHigh } from "../scripts/buyback-burn";
+import { agree } from "../api/_desks";
 import { belowMinimum, journalLine } from "../scripts/claim-and-route";
 
 const me = Keypair.generate().publicKey;
@@ -54,11 +55,11 @@ describe("buyback limits", () => {
     expect(impactTooHigh("0.02", 1)).toBe(true);
     expect(impactTooHigh(undefined, 1)).toBe(true);
   });
-  it("only ever buys config's mint", () => {
-    expect(resolveMint("Mint1", undefined)).toBe("Mint1");
-    expect(resolveMint("Mint1", "Mint1")).toBe("Mint1");
-    expect(() => resolveMint("Mint1", "Other")).toThrow(/doesn't match/);
-    expect(() => resolveMint("", "Other")).toThrow(/token.mint/);
+  it("takes a mint only when every source that names one agrees", () => {
+    expect(agree("mint", [["EQX_MINT", undefined], ["config", "Mint1"]])).toEqual({ value: "Mint1", source: "config" });
+    expect(agree("mint", [["EQX_MINT", "Mint1"], ["config", "Mint1"]])).toEqual({ value: "Mint1", source: "EQX_MINT" });
+    expect(agree("mint", [["EQX_MINT", "Other"], ["config", "Mint1"]])).toMatchObject({ conflict: expect.stringMatching(/EQX_MINT says Other but config says Mint1/) });
+    expect(agree("mint", [["EQX_MINT", ""], ["config", ""]])).toBeNull();
   });
 });
 

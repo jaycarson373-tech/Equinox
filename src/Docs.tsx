@@ -142,12 +142,12 @@ export default function Docs({ section }: { section: string | null }) {
             <tbody>
               <tr><td><b>Hyperliquid agent key</b></td><td>Desk server</td><td>Trade Desk A. <b>Can't withdraw.</b></td></tr>
               <tr><td><b>Lighter API key</b></td><td>Desk server</td><td>Trade Desk B. Withdraws only to its own address.</td></tr>
-              <tr><td><b>Fee wallet key</b></td><td>Fee router</td><td>Claim fees and send them to the desks. Refuses any other wallet.</td></tr>
-              <tr><td><b>Buyback wallet key</b></td><td>Buyback runner</td><td>Buy ${SYMBOL} and burn it. Refuses any other wallet.</td></tr>
+              <tr><td><b>Fee wallet key</b></td><td>Site server, hourly job</td><td>Claim fees and send them to the desks' deposit addresses.</td></tr>
+              <tr><td><b>Buyback wallet key</b></td><td>Site server, hourly job</td><td>Buy ${SYMBOL} and burn it.</td></tr>
               <tr><td><b>Desk main keys</b></td><td>Offline</td><td>Withdraw from the desks. Used for distributions and rebalancing only.</td></tr>
             </tbody>
           </table></div>
-          <p className="fine">No key ever touches the website. The site only reads public balances.</p>
+          <p className="fine">No key ever reaches your browser. The pages only read public balances. The two Solana keys are used by the server's hourly jobs alone.</p>
         </Sec>
 
         <Sec id="numbers">

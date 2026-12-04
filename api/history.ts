@@ -1,9 +1,9 @@
-import cfg from "../config/treasury.json" with { type: "json" };
-import { loadHistory, type TreasuryConfig } from "./_treasury.js";
+import { loadHistory } from "./_treasury.js";
+import { setup } from "./_setup.js";
 
 /** Desk P&L over time, from Hyperliquid and Lighter. Changes slowly, so it's cached for an hour. */
-export function history() {
-  return loadHistory(cfg as TreasuryConfig, fetch);
+export async function history() {
+  return loadHistory((await setup()).cfg, fetch);
 }
 
 export default async function handler(_req: any, res: any) {

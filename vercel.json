@@ -39,6 +39,25 @@
     },
     "api/burns.ts": {
       "maxDuration": 60
+    },
+    "api/deposits.ts": {
+      "maxDuration": 60
+    },
+    "api/cron/route.ts": {
+      "maxDuration": 300
+    },
+    "api/cron/buyback.ts": {
+      "maxDuration": 300
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/route",
+      "schedule": "7 * * * *"
+    },
+    {
+      "path": "/api/cron/buyback",
+      "schedule": "37 * * * *"
+    }
+  ]
 }

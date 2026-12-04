@@ -24,6 +24,7 @@ export default defineConfig({
         route("/api/claims", "/api/claims.ts", "claims", "Claim history");
         route("/api/history", "/api/history.ts", "history", "P&L history");
         route("/api/burns", "/api/burns.ts", "burns", "Burn history");
+        route("/api/deposits", "/api/deposits.ts", "deposits", "Deposit history");
       },
     },
   ],

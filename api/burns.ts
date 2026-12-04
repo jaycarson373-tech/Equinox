@@ -1,9 +1,9 @@
-import cfg from "../config/treasury.json" with { type: "json" };
-import { loadBurns, type TreasuryConfig } from "./_treasury.js";
+import { loadBurns } from "./_treasury.js";
+import { rpcUrl, setup } from "./_setup.js";
 
 /** Every $EQX burn by the buyback wallet, read from chain. Cached like the claim history. */
-export function burns() {
-  return loadBurns(cfg as TreasuryConfig, fetch, process.env.SOLANA_RPC || "https://api.mainnet-beta.solana.com");
+export async function burns() {
+  return loadBurns((await setup()).cfg, fetch, rpcUrl(process.env));
 }
 
 export default async function handler(_req: any, res: any) {

@@ -1,9 +1,9 @@
-import cfg from "../config/treasury.json" with { type: "json" };
-import { loadClaims, type TreasuryConfig } from "./_treasury.js";
+import { loadClaims } from "./_treasury.js";
+import { rpcUrl, setup } from "./_setup.js";
 
 /** Total fees claimed into the fee wallet. Cached longer than balances: it reads the wallet's history. */
-export function claims() {
-  return loadClaims(cfg as TreasuryConfig, fetch, process.env.SOLANA_RPC || "https://api.mainnet-beta.solana.com");
+export async function claims() {
+  return loadClaims((await setup()).cfg, fetch, rpcUrl(process.env));
 }
 
 export default async function handler(_req: any, res: any) {

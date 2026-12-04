@@ -33,6 +33,12 @@
     },
     "api/treasury.ts": {
       "maxDuration": 30
+    },
+    "api/history.ts": {
+      "maxDuration": 30
+    },
+    "api/burns.ts": {
+      "maxDuration": 60
     }
   }
 }

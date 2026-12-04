@@ -35,6 +35,13 @@ const RENAMES: Record<string, string> = {
   HYUNDAI: "HYUNDAIUSD",
   SKHX: "SKHYNIXUSD",
 };
+const LIGHTER_TO_MARKET: Record<string, string> = Object.fromEntries(Object.entries(RENAMES).map(([k, v]) => [v, k]));
+
+/** The market a venue's symbol belongs to: Hyperliquid "xyz:GOLD" and Lighter "XAU" are both "GOLD". */
+export function marketOf(venue: Venue, symbol: string): string {
+  return venue === "Hyperliquid" ? symbol.replace(/^xyz:/, "") : LIGHTER_TO_MARKET[symbol] ?? symbol;
+}
+
 const COMMODITIES = new Set(["GOLD", "SILVER", "PLATINUM", "PALLADIUM", "COPPER", "CL", "BRENTOIL", "NATGAS"]);
 const FX = new Set(["EUR"]);
 const INDEXES = new Set(["SP500", "XYZ100", "EWY"]);

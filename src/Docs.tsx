@@ -2,17 +2,12 @@
 // and the split comes from config/treasury.json, so the docs say what the code does.
 import { useEffect, type ReactNode } from "react";
 import cfg from "../config/treasury.json";
+import { BOT } from "./bot-defaults.js";
 
 const SYMBOL = cfg.token.symbol;
 const SPLIT = cfg.profitSplit;
 const ROUTE = cfg.wallets.filter((w) => (w as { routeShare?: number }).routeShare).map((w) => ({ label: w.label, chain: w.chain, share: (w as { routeShare?: number }).routeShare! }));
 
-// bot/equinox_bot/config.py defaults
-const BOT = {
-  minGap: 15, exitGap: 3, exitConfirm: 3, maxPairs: 5, maxPairUsd: 25_000, minLiquidity: 250_000, maxOiShare: 2,
-  leverage: 3, utilization: 60, holdDays: 7, drift: 5, liqBuffer: 15, distributeMin: 50, loopSeconds: 60,
-  hlTakerBps: 9, lighterTakerBps: 0, spreadBps: 4,
-};
 const roundTripBps = 2 * (BOT.hlTakerBps + BOT.lighterTakerBps + 2 * BOT.spreadBps);
 
 // Worked example (illustrative): one pair, $10,000 a leg, a 20% a year funding gap.
@@ -116,15 +111,15 @@ export default function Docs({ section }: { section: string | null }) {
           <p>The desk runs every {BOT.loopSeconds} seconds, on these rules.</p>
           <div className="table-wrap"><table className="doc-table">
             <tbody>
-              <tr><th>Opens</th><td>At a funding gap of {BOT.minGap}% a year or more, if the trade pays back its costs within {BOT.holdDays} days.</td></tr>
-              <tr><th>Closes</th><td>When the gap drops below {BOT.exitGap}% a year for {BOT.exitConfirm} checks in a row.</td></tr>
+              <tr><th>Opens</th><td>At a funding gap of {BOT.minGap}% a year or more, both now and averaged over about {BOT.smoothHours} hours, if the trade pays back its costs within {BOT.holdDays} days. A market needs {BOT.minHistoryMinutes} minutes of funding history first.</td></tr>
+              <tr><th>Closes</th><td>When the average gap drops below {BOT.exitGap}% a year and stays there for {BOT.exitConfirmMinutes / 60} hours.</td></tr>
               <tr><th>Pairs</th><td>Up to {BOT.maxPairs} at once.</td></tr>
               <tr><th>Size</th><td>Up to {usd(BOT.maxPairUsd, 0)} a leg. Never more than {BOT.maxOiShare}% of the smaller venue's open interest.</td></tr>
               <tr><th>Markets</th><td>{usd(BOT.minLiquidity, 0)} or more of open interest on both venues.</td></tr>
               <tr><th>Leverage</th><td>{BOT.leverage}x a leg. Uses at most {BOT.utilization}% of it.</td></tr>
-              <tr><th>Hedge</th><td>Trims a pair whose legs drift {BOT.drift}% apart. Cuts a leg within {BOT.liqBuffer}% of liquidation.</td></tr>
-              <tr><th>Failed leg</th><td>If the second leg doesn't fill, the first closes. The book is never one-sided.</td></tr>
-              <tr><th>Kill switch</th><td>One file closes every position and stops the desk.</td></tr>
+              <tr><th>Hedge</th><td>Trims a pair whose legs drift {BOT.drift}% apart. Halves a pair within {BOT.liqBuffer}% of liquidation, or closes it when halving can't move the liquidation price.</td></tr>
+              <tr><th>Failed leg</th><td>If the second leg fills less, the first is trimmed to match. If it doesn't fill, the first closes. The book is never one-sided.</td></tr>
+              <tr><th>Kill switch</th><td>One file or one setting closes every position, retries until both venues are flat, and stops the desk.</td></tr>
             </tbody>
           </table></div>
         </Sec>
@@ -159,8 +154,8 @@ export default function Docs({ section }: { section: string | null }) {
           <dl className="doc-terms">
             <dt>Fees claimed</dt><dd>All SOL paid into the fee wallet by pump.fun.</dd>
             <dt>Desk equity</dt><dd>What the desks hold right now, live from Hyperliquid and Lighter.</dd>
-            <dt>Desk P&amp;L</dt><dd>Equity minus what the desks were funded with.</dd>
-            <dt>Funding collected</dt><dd>Funding paid to Desk A over 12 months. Desk B's is in its P&amp;L.</dd>
+            <dt>Desk P&amp;L</dt><dd>Equity, plus profit already sent to the burn, minus everything the desks were funded with, routed fees included.</dd>
+            <dt>Funding collected</dt><dd>Funding paid to Desk A over 12 months, plus what Desk B's open legs have earned.</dd>
             <dt>${SYMBOL} burned</dt><dd>Supply that no longer exists, read from the mint.</dd>
             <dt>Funding gap / yr</dt><dd>What a pair earns in a year at today's rates, before costs.</dd>
             <dt>Depth</dt><dd>The smaller venue's open interest in that market.</dd>

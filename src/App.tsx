@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ArrowRight, Copy, Check, ExternalLink, Flame, Repeat, Coins, Landmark } from "lucide-react";
 import cfg from "../config/treasury.json";
 import { FundingBanner, SpreadBanner, DeltaTile, EquitiesArt, CommoditiesArt, FxArt } from "./art.js";
-import type { Treasury, WalletView, Claims } from "../api/_treasury.js";
+import type { Treasury, WalletView, Claims, History, Burns, PairView } from "../api/_treasury.js";
 const Docs = lazy(() => import("./Docs.js"));
 
 type Opp = {
@@ -24,6 +24,7 @@ const ago = (t: number) => {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
   return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
 };
+const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const VENUE: Record<string, string> = { solana: "Solana", hyperliquid: "Hyperliquid", lighter: "Lighter", drift: "Drift", aster: "Aster" };
 const placeholder = (w: (typeof cfg.wallets)[number]): WalletView => ({ ...(w as WalletView), status: (w as { planned?: boolean }).planned ? "planned" : "not-set-up", valueUsd: 0 });
 
@@ -174,6 +175,9 @@ function statusChip(w: WalletView) {
   return <span className="chip setting">SETTING UP</span>;
 }
 
+/** True when a funding total reaches back less than the full 12 months. */
+const partial = (since: number) => Date.now() - since < 360 * 86_400_000;
+
 function WalletCard({ w }: { w: WalletView }) {
   const isDesk = w.role === "strategy";
   const Icon = w.role === "fees" ? Coins : w.role === "buyback" ? Flame : Landmark;
@@ -195,12 +199,12 @@ function WalletCard({ w }: { w: WalletView }) {
             <dl className="wkv">
               <div><dt>Funded with</dt><dd>{w.depositedUsd ? usd(w.depositedUsd) : "—"}</dd></div>
               <div><dt>P&amp;L</dt><dd className={pnl >= 0 ? "up" : "down"}>{w.depositedUsd ? usd(pnl) : "—"}</dd></div>
-              <div><dt>Funding, 12 mo</dt><dd>{w.chain === "hyperliquid" ? usd(w.fundingUsd ?? 0) : "in P&L"}</dd></div>
+              <div><dt>{w.fundingScope === "open-legs" ? "Funding, open legs" : w.fundingSinceMs && partial(w.fundingSinceMs) ? `Funding since ${day(w.fundingSinceMs)}` : "Funding, 12 mo"}</dt><dd>{w.fundingUsd != null ? usd(w.fundingUsd) : "—"}</dd></div>
               <div><dt>Open legs</dt><dd>{w.positions?.length ?? 0}</dd></div>
             </dl>
             {!!w.positions?.length && (
               <ul className="legs">
-                {w.positions.slice(0, 6).map((p) => (
+                {w.positions.map((p) => (
                   <li key={p.market + p.side}><span className={`side ${p.side}`}>{p.side.toUpperCase()}</span> {p.market.replace(/^xyz:/, "")} <span className="muted">{usd(p.sizeUsd)}</span></li>
                 ))}
               </ul>
@@ -234,7 +238,86 @@ function WalletCard({ w }: { w: WalletView }) {
   );
 }
 
-function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t: Treasury | null; terr: string; cl: Claims | null }) {
+/** Every open pair: both legs, the funding they've earned and how far the nearer leg is from liquidation. */
+function Pairs({ pairs }: { pairs: PairView[] }) {
+  const leg = (p: PairView, side: "long" | "short") => p.legs.find((l) => l.side === side);
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead><tr><th>Market</th><th>Short</th><th>Long</th><th className="num">Size</th><th className="num">Funding earned</th><th className="num">To liquidation</th></tr></thead>
+        <tbody>
+          {!pairs.length && <tr><td colSpan={6} className="muted">No open pairs right now.</td></tr>}
+          {pairs.map((p) => (
+            <tr key={p.market}>
+              <td><b>{p.market}</b>{!p.hedged && <span className="side short"> UNHEDGED</span>}</td>
+              {(["short", "long"] as const).map((side) => {
+                const l = leg(p, side);
+                return <td key={side}>{l ? <><span className="venue">{l.venue}</span> <span className="muted">{usd(l.sizeUsd)}</span></> : "—"}</td>;
+              })}
+              <td className="num">{usd(p.sizeUsd)}</td>
+              <td className={`num ${p.fundingUsd >= 0 ? "gap" : ""}`}>{usd(p.fundingUsd)}</td>
+              <td className="num">{p.liqDistancePct != null ? `${p.liqDistancePct.toFixed(1)}%` : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Desk P&L over time, one line, with a crosshair readout. */
+function PnlChart({ h }: { h: History | null }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const pts = h?.points ?? [];
+  if (pts.length < 2) return <div className="spark-empty">{h ? "No P&L history yet." : "Reading P&L history…"}</div>;
+  const W = 600, H = 110, pad = 6;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const vals = pts.map((p) => p.pnlUsd);
+  const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+  const x = (t: number) => pad + ((t - t0) / (t1 - t0 || 1)) * (W - 2 * pad);
+  const y = (v: number) => H - pad - ((v - lo) / (hi - lo || 1)) * (H - 2 * pad);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p.pnlUsd).toFixed(1)}`).join(" ");
+  const cur = hover != null ? pts[hover] : pts[pts.length - 1];
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const t = t0 + ((e.clientX - r.left) / r.width) * (t1 - t0);
+    let best = 0;
+    pts.forEach((p, i) => { if (Math.abs(p.t - t) < Math.abs(pts[best].t - t)) best = i; });
+    setHover(best);
+  };
+  return (
+    <div className="pnl-chart">
+      <div className="pnl-read"><b className={cur.pnlUsd >= 0 ? "up" : "down"}>{usd(cur.pnlUsd)}</b> <span className="muted">{day(cur.t)}</span></div>
+      <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Desk P&L, ${day(t0)} to ${day(t1)}: ${usd(vals[vals.length - 1])}`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+        <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="var(--line-strong)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        <path d={line} fill="none" stroke="var(--teal)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        {hover != null && <line x1={x(cur.t)} x2={x(cur.t)} y1={pad} y2={H - pad} stroke="var(--muted)" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      <p className="fine">From {h!.sources.join(" and ")}: trading and funding P&amp;L, transfers left out.</p>
+    </div>
+  );
+}
+
+/** Each burn of $EQX by the buyback wallet, newest first, linked to Solscan. */
+function BurnList({ b }: { b: Burns | null }) {
+  if (!b) return <div className="spark-empty">Reading burns…</div>;
+  if (!b.tracking) return <div className="spark-empty">Starts with the first buyback.</div>;
+  if (!b.burns.length) return <div className="spark-empty">No burns yet.</div>;
+  return (
+    <ul className="burns">
+      {b.burns.map((x) => (
+        <li key={x.signature}>
+          <span className="muted">{day(x.t)}</span>
+          <b>{amt(x.tokens, 0)} ${SYMBOL}</b>
+          <a className="ext" href={x.url} target="_blank" rel="noreferrer" aria-label={`Burn on ${day(x.t)} on Solscan`}><ExternalLink size={13} /></a>
+        </li>
+      ))}
+      {!b.complete && <li className="fine">Older burns are on Solscan.</li>}
+    </ul>
+  );
+}
+
+function Home({ feed, ferr, t, terr, cl, hist, burns }: { feed: Feed | null; ferr: string; t: Treasury | null; terr: string; cl: Claims | null; hist: History | null; burns: Burns | null }) {
   const split = cfg.profitSplit;
   const all = t ? t.wallets : cfg.wallets.map(placeholder);
   const desks = all.filter((w) => w.role === "strategy");
@@ -282,7 +365,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
             ["Total fees claimed", cl ? `${amt(cl.sol, 3)} SOL` : "…", cl ? (cl.tracking ? `${usd(cl.usd)}${cl.complete ? "" : " · recent history"}` : "starts when the fee wallet is set") : "reading the fee wallet"],
             ["Desk equity", t ? usd(t.desks.equityUsd) : "—", t ? `${t.desks.live} of ${desks.length} desks live` : ""],
             ["Desk P&L", t && t.desks.depositedUsd ? usd(t.desks.pnlUsd) : "—", t ? `on ${usd(t.desks.depositedUsd)} funded` : ""],
-            ["Funding collected", t ? usd(t.desks.fundingUsd) : "—", "last 12 months, Hyperliquid"],
+            ["Funding collected", t && t.desks.live ? usd(t.desks.fundingUsd) : "—", "Hyperliquid 12 months, Lighter open legs"],
             [`$${SYMBOL} burned`, t?.token.burned != null ? amt(t.token.burned, 0) : "—", t?.token.burnedPct != null ? `${t.token.burnedPct.toFixed(3)}% of supply` : "starts with the first buyback"],
             ["Profit split", `${split.buybackBurnPct} / ${split.compoundPct}`, "burn / compound"],
           ].map(([k, v, s]) => (
@@ -290,7 +373,7 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
           ))}
         </div>
         {terr && <p className="fine center-text">{terr}</p>}
-        {t && <p className="fine center-text">Read live from Solana, Hyperliquid and Lighter · updated {ago(t.updatedAt)}</p>}
+        {t && <p className="fine center-text">Read live from Solana, Hyperliquid and Lighter · updated {ago(t.updatedAt)}{t.bot?.mode === "live" && t.bot.lastStepAt ? ` · desk bot last ran ${ago(t.bot.lastStepAt)}` : ""}</p>}
       </section>
 
       <section className="sec center" id="how">
@@ -329,6 +412,16 @@ function Home({ feed, ferr, t, terr, cl }: { feed: Feed | null; ferr: string; t:
         <div className="wgrid">{treasuryWallets.map((w) => <WalletCard key={w.id} w={w} />)}</div>
         <h3 className="wgroup">Trading desks</h3>
         <div className="wgrid">{desks.map((w) => <WalletCard key={w.id} w={w} />)}</div>
+        {!!t?.desks.live && (
+          <>
+            <h3 className="wgroup">Open pairs</h3>
+            <Pairs pairs={t.pairs} />
+            <h3 className="wgroup">Desk P&amp;L</h3>
+            <PnlChart h={hist} />
+          </>
+        )}
+        <h3 className="wgroup">Burns</h3>
+        <BurnList b={burns} />
       </section>
 
       <section className="sec" id="engines">
@@ -445,11 +538,13 @@ export default function App() {
   const { data: feed, err: ferr } = usePoll<Feed>("/api/opportunities", 60_000);
   const { data: t, err: terr } = usePoll<Treasury>("/api/treasury", 60_000);
   const { data: cl } = usePoll<Claims>("/api/claims", 300_000);
+  const { data: hist } = usePoll<History>("/api/history", 3_600_000);
+  const { data: burns } = usePoll<Burns>("/api/burns", 600_000);
   return (
     <>
       <main>{route.page === "docs"
         ? <div className="docs-page"><TopNav light={false} /><Suspense fallback={<p className="fine center-text">Loading the docs…</p>}><Docs section={route.section} /></Suspense></div>
-        : <Home feed={feed} ferr={ferr} t={t} terr={terr} cl={cl} />}</main>
+        : <Home feed={feed} ferr={ferr} t={t} terr={terr} cl={cl} hist={hist} burns={burns} />}</main>
       <footer className="foot">
         <div className="foot-left">
           <a href="#/"><Wordmark light /></a>

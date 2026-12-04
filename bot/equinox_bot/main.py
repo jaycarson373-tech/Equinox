@@ -10,6 +10,10 @@
     python -m equinox_bot distribute <burn_usd>
                                     book a burn withdrawal, after it has left the desks
 
+Routed fees book themselves in live mode: the bot reads the site's /api/deposits (EQX_DEPOSITS_URL), which lists
+every transfer from the fee wallet to the desks' deposit addresses, read from chain, and books each once by its
+transaction signature. `deposit` is only for capital sent some other way.
+
 Kill switch: create the file at EQX_STOP_PATH (default bot/STOP), or set EQX_KILL=1. The bot closes
 everything, retries until both venues are flat, and then idles without trading. Delete the file (or
 unset EQX_KILL and restart) to let it trade again.
@@ -26,6 +30,7 @@ import sys
 import time
 
 from .config import Config, load_treasury
+from .deposits import lighter_l1_address, public_accounts, sync_deposits
 from .engine import Engine, FundingTracker, liq_distance, log
 from .feeds import Feed
 from .opps import HL, LIGHTER
@@ -120,6 +125,22 @@ def opt(args: list[str], flag: str) -> tuple[list[str], str | None]:
             raise SystemExit(f"{flag} needs a value")
         return args[:i] + args[i + 2:], args[i + 1]
     return args, None
+
+
+def strategy_desks(treasury: dict | None = None) -> set[str] | None:
+    """Desk ids a deposit may name (config/treasury.json's strategy wallets), or None to accept any."""
+    t = load_treasury() if treasury is None else treasury
+    ids = {w["id"] for w in t.get("wallets", []) if w.get("role") == "strategy" and w.get("id")}
+    return ids or None
+
+
+def distribution_steps(burn_usd: float, buyback: str | None) -> str:
+    """What the operator does when a distribution is due. Withdrawing needs the desk's main wallet, by design."""
+    to = buyback or "the buyback wallet (shown on the site)"
+    return (f"withdraw ${burn_usd:.2f} from the desks to {to} as SOL with the desk's main wallet "
+            f"(Hyperliquid app: swap USDC to SOL on spot, then Withdraw -> SOL -> Solana address), then run "
+            f"`python -m equinox_bot distribute <usd withdrawn>` on the bot's server. The hourly buyback job buys "
+            f"$EQX with it and burns it.")
 
 
 def pending_ledger(cfg: Config) -> Ledger:
@@ -221,14 +242,23 @@ def run(cmd: str, args: list[str]) -> None:
     ledger = Ledger.load(state.get("ledger"))
     ledger.ingest(initial_deposits(cfg, ledger, eng.nav_usd()))
     last_tick = float(state.get("last_profit_tick", 0))
-    status: dict = {"mode": "live" if cfg.live else "paper", "started_at": int(time.time() * 1000)}
+    li_idx = os.environ.get("LIGHTER_ACCOUNT_INDEX", "").strip()
+    status: dict = {"mode": "live" if cfg.live else "paper", "started_at": int(time.time() * 1000),
+                    "accounts": public_accounts(lighter_l1=lighter_l1_address(int(li_idx)) if li_idx.isdigit() else None)}
+    desk_ids = strategy_desks()
+    last_deposits, buyback = 0.0, None
     if cfg.status_port and cmd == "run":
         serve_status(cfg.status_file, cfg.status_port)
-    log("start", mode=status["mode"], capital_usd=round(ledger.capital_usd, 2), journal=cfg.journal)
+    log("start", mode=status["mode"], capital_usd=round(ledger.capital_usd, 2), journal=cfg.journal,
+        accounts=status["accounts"], deposits_url=cfg.deposits_url or None)
 
     def notify(event: str, **kw) -> None:
         log(event, **kw)
         alerter.send(event, kw)
+
+    if cfg.live and not cfg.deposits_url:
+        notify("action_needed", message="EQX_DEPOSITS_URL is not set: routed fees won't be booked as capital, "
+               "so they'd show up as profit. Set it to https://<site>/api/deposits")
 
     def save() -> None:
         save_state(cfg.state_path, {
@@ -248,10 +278,23 @@ def run(cmd: str, args: list[str]) -> None:
         return
 
     while True:
+        now = time.time()
+        # deposits are read right before the profit check too, so a fresh deposit never counts as profit
+        deposits_ok = not (cfg.live and cfg.deposits_url)
+        if not deposits_ok and (now - last_deposits >= cfg.deposits_every or now - last_tick >= cfg.profit_every):
+            try:
+                added, body = sync_deposits(cfg.deposits_url, cfg.journal, ledger.applied, desk_ids)
+                buyback = body.get("buyback") or buyback
+                for e in added:
+                    log("deposit", recorded=e)
+                last_deposits = now
+                deposits_ok = body.get("complete", True) is not False
+                status["deposits"] = {"read_at": int(now * 1000), "complete": deposits_ok}
+            except Exception as e:  # noqa: BLE001 - no deposit data: try again next step
+                notify("error", action="deposits", error=f"{type(e).__name__}: {e}")
         for e in ledger.ingest(read_events(cfg.journal)):
             log("journal", booked=e)
         stop = os.path.exists(cfg.stop_path) or cfg.kill
-        now = time.time()
         try:
             feed_ok, opps = True, []
             try:
@@ -279,13 +322,19 @@ def run(cmd: str, args: list[str]) -> None:
                         notify("error", action="sweep", error=f"{type(e).__name__}: {e}")
                 for a in actions:
                     notify("action_needed", **a)
-                if ledger.capital_usd <= 0 and cfg.live:
+                if not deposits_ok:
+                    log("profit", waiting="the deposit list (EQX_DEPOSITS_URL) is unavailable or incomplete, so "
+                        "unbooked deposits could look like profit; no profit check this hour")
+                elif ledger.capital_usd <= 0 and cfg.live:
                     notify("capital_unknown", message="no capital recorded: set depositedUsd in config/treasury.json "
                            "or EQX_INITIAL_CAPITAL_USD, or record deposits; no distribution is reported until then")
                 else:
                     line = profit_line(ledger, nav, cfg.burn_pct)
                     due = line["to_burn_usd"] + line["to_compound_usd"] >= cfg.distribute_min_usd
-                    (notify if due else log)("distribution_due" if due else "profit", **line)
+                    if due:
+                        notify("distribution_due", **line, message=distribution_steps(line["to_burn_usd"], buyback))
+                    else:
+                        log("profit", **line)
                 last_tick = now
             status.update({
                 "state": "halted" if eng.stopped else ("degraded" if not feed_ok else "running"),

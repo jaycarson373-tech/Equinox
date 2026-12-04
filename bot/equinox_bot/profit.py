@@ -3,7 +3,7 @@
 Capital is what went into the desks: the fees sent over, plus profit already compounded.
 Profit is equity above that. When it reaches EQX_DISTRIBUTE_MIN_USD the bot logs `distribution_due`:
   - the burn share (profitSplit.buybackBurnPct in config/treasury.json, 70%) is to be withdrawn to the
-    Solana buyback wallet, where `npm run buyback` swaps it for EQX and burns it;
+    Solana buyback wallet, where the hourly buyback job (api/cron/buyback.ts) swaps it for EQX and burns it;
   - the compound share stays on the desks and becomes capital, so it keeps earning.
 
 Order matters and is the README's: withdraw the burn share first, then book it with

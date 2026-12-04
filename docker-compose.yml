@@ -1,5 +1,5 @@
 # The desk bot on any server with Docker:  docker compose up -d --build
-# Keys and settings go in bot/.env (copy bot/.env.example). State lives in the `equinox-data` volume.
+# Keys and settings go in bot/.env (copy bot/.env.example). State lives in the `equinox-data` volume, under /data/<mode>/.
 # Kill switch without a shell: set EQX_KILL=1 in bot/.env and `docker compose up -d` (or create /data/STOP).
 services:
   bot:

@@ -32,8 +32,8 @@ The bot keeps a ledger in its state file. **Capital** is what went onto the desk
 
 - Live, capital starts from `EQX_INITIAL_CAPITAL_USD`, or else each desk's `depositedUsd` in `config/treasury.json`. With no capital recorded it alerts `capital_unknown` and never reports a distribution.
 - Every hour it logs `profit`, or `distribution_due` once profit reaches `EQX_DISTRIBUTE_MIN_USD` (default $50), with the split: `to_burn_usd` and `to_compound_usd`. The split is `profitSplit` in `config/treasury.json` (70/30); `EQX_BURN_PCT` can't disagree with it.
-- To distribute: withdraw `to_burn_usd` from the desks to the Solana buyback wallet as SOL, then `python -m equinox_bot distribute <usd withdrawn>`, then `LIVE=1 npm run buyback` from the repo root. Booking takes the amount withdrawn: a $70 burn at 70% settles $100 of profit and $30 becomes capital, so nothing is split twice. It refuses a burn bigger than the profit allows.
-- Routed fees are recorded by `npm run route` in the journal. By hand: `python -m equinox_bot deposit <usd> [note] [--desk desk-hl] [--id <tx signature>]`.
+- To distribute: withdraw `to_burn_usd` from the desks to the Solana buyback wallet as SOL (main wallet; the alert names the address), then `python -m equinox_bot distribute <usd withdrawn>` on the bot's server. The site's hourly buyback job buys $EQX with it and burns it. Booking takes the amount withdrawn: a $70 burn at 70% settles $100 of profit and $30 becomes capital, so nothing is split twice. It refuses a burn bigger than the profit allows.
+- Routed fees book themselves in live mode: every 5 minutes, and right before the hourly profit check, the bot reads `EQX_DEPOSITS_URL` (the site's `/api/deposits`: transfers from the fee wallet to the desks' deposit addresses, read from chain) and journals each new one with its transaction signature as id, so it counts once. If that list can't be read, or is incomplete, the hour's profit check is skipped rather than count an unbooked deposit as profit. Capital sent some other way, by hand: `python -m equinox_bot deposit <usd> [note] [--desk desk-hl] [--id <tx signature>]`.
 - `python -m equinox_bot profit` prints the ledger now, including journal entries the loop hasn't booked yet.
 
 Only the running loop writes the state file. `deposit` and `distribute` append to the journal under a file lock, and the loop books each entry once, by id, on its next step. A second trading process on the same state file refuses to start.
@@ -64,8 +64,9 @@ Kill switch: create `bot/STOP` (the file at `EQX_STOP_PATH`; `/data/STOP` in Doc
 ## Running it on a server
 
 - `docker compose up -d --build` from the repo root: restarts unless stopped, keeps state in a volume.
-- Railway: `railway.json` builds `bot/Dockerfile` with an always-restart policy. Mount a volume at `/data` (state, journal, STOP) and set the keys as variables.
-- `status.json` is served at `/status` on `PORT` (8080 in the image): state, last step, equity, pairs with both legs, ledger, and any action needed. Point the site's `BOT_STATUS_URL` at it to show the heartbeat and count routed fees as deposits.
+- Railway: New service, Deploy from GitHub repo. `railway.json` at the repo root builds `bot/Dockerfile` with an always-restart policy and one replica. Add a volume at `/data` (state, journal, status, STOP) and a public domain, and set the variables in the repo README's "Go live". Paper mode until `EQX_MODE=live`.
+- State, journal and status live under `/data/paper/` or `/data/live/` (`EQX_STATE_PATH=/data/{mode}/state.json` in the image), so flipping to live starts a clean live ledger. The STOP file is `/data/STOP` for both.
+- `status.json` is served at `/status` on `PORT` (8080 in the image): state, last step, equity, pairs with both legs, ledger, any action needed, and the desks' public accounts (`accounts`: the Hyperliquid address from `HL_ACCOUNT_ADDRESS`, the Lighter index from `LIGHTER_ACCOUNT_INDEX` and the L1 address Lighter reports for it). Never a key. Point the site's `BOT_STATUS_URL` at it: the site and the fee router find the desks there.
 - `ALERT_WEBHOOK_URL` (Discord, Slack, or Telegram's sendMessage with `ALERT_CHAT_ID`) gets errors, the kill switch, unwind retries, `distribution_due`, de-risking, legs closed without a partner, low margin (a venue's notional above 1.2x the target leverage of its equity) and actions needed, each at most once per 15 minutes.
 
 ## Hyperliquid collateral

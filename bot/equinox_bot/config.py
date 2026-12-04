@@ -77,6 +77,8 @@ class Config:
     kill: bool = False                     # EQX_KILL=1: same as the STOP file
     alert_webhook_url: str = ""
     status_port: int = 0                   # serve status.json over HTTP on this port (0 = off)
+    deposits_url: str = ""                 # the site's /api/deposits: routed fees, read from chain (live only)
+    deposits_every: int = 300              # read it this often (seconds), and always before the hourly profit check
 
     # files
     state_path: str = str(BOT_DIR / "state.json")
@@ -125,10 +127,14 @@ class Config:
         c.kill = _s("EQX_KILL").lower() in ("1", "true", "yes", "on")
         c.alert_webhook_url = _s("ALERT_WEBHOOK_URL")
         c.status_port = _i("EQX_STATUS_PORT", _i("PORT", 0))
-        c.state_path = _s("EQX_STATE_PATH", c.state_path)
-        c.stop_path = _s("EQX_STOP_PATH", c.stop_path)
-        c.journal_path = _s("EQX_JOURNAL_PATH", c.journal_path)
-        c.status_path = _s("EQX_STATUS_PATH", c.status_path)
+        c.deposits_url = _s("EQX_DEPOSITS_URL")
+        c.deposits_every = _i("EQX_DEPOSITS_EVERY", c.deposits_every)
+        # "{mode}" in a path becomes paper or live, so flipping EQX_MODE starts the live ledger in its own files
+        mode = "live" if c.live else "paper"
+        c.state_path = _s("EQX_STATE_PATH", c.state_path).replace("{mode}", mode)
+        c.stop_path = _s("EQX_STOP_PATH", c.stop_path).replace("{mode}", mode)
+        c.journal_path = _s("EQX_JOURNAL_PATH", c.journal_path).replace("{mode}", mode)
+        c.status_path = _s("EQX_STATUS_PATH", c.status_path).replace("{mode}", mode)
         if c.leverage < 1 or c.leverage > 10:
             raise ValueError("EQX_LEVERAGE must be 1..10")
         if not 0 <= c.burn_pct <= 100:

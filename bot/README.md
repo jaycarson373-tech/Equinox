@@ -6,15 +6,16 @@ Runs the Equinox desk, which the $EQX trading fee funds: delta-neutral pairs on 
 
 1. Reads the same live pairs the site shows, from Hyperliquid xyz and Lighter.
 2. Opens the best pairs. It shorts the venue that pays more funding and longs the other with the same size. A pair opens only when:
-   - the funding gap is at least 15% a year
+   - the funding gap is at least 15% a year, both now and averaged over about 8 hours (the bot keeps a decaying average of every reading)
+   - the market has at least an hour of funding history
    - the smaller venue has at least $250k of open interest
-   - over 7 days, the funding plus or minus the price gap pays for fees and spread to get in and out
-3. Hyperliquid fills first. Then the same amount goes on Lighter. If the Lighter leg fails, the Hyperliquid leg is closed.
-4. Keeps the book clean:
-   - closes any leg with no partner
-   - trims legs that drift more than 5% apart
-   - halves a pair when a leg gets within 15% of liquidation
-5. Closes a pair when its funding gap in our direction drops below 3% a year for 3 checks in a row. A market it just closed waits one step before it can reopen.
+   - over 7 days, the lower of those two gaps plus or minus the price gap pays for fees and spread to get in and out
+3. Hyperliquid fills first. Then the same amount goes on Lighter as an IOC order. Lighter's reply only says the order was accepted, so the bot reads the Lighter position until the fill shows: if it filled less, the Hyperliquid leg is trimmed to match; if nothing filled (or the order failed), the Hyperliquid leg is closed.
+4. Keeps the book clean. Pairs are built from the two venues' positions alone, so missing market data never makes a held pair look orphaned:
+   - closes a leg with no partner on the other venue, after seeing it on two checks in a row
+   - trims legs that drift more than 5% apart (never below the minimum order)
+   - halves a pair when a leg gets within 15% of liquidation; closes it instead when halving can't help: isolated margin (the liquidation price doesn't move), within 7.5%, or halves under the minimum order
+5. Closes a pair when its averaged funding gap in our direction stays below 3% a year for 3 checks and at least 2 hours (two funding payments). A market it just closed waits one step before it can reopen. When market data is missing or empty, it holds every pair and opens nothing.
 
 Default limits:
 - up to 5 pairs
@@ -29,10 +30,13 @@ Every limit can be changed with an `EQX_*` variable (see `equinox_bot/config.py`
 
 The bot keeps a ledger in its state file. **Capital** is what went onto the desks (the fees sent over, plus profit already compounded). **Profit** is desk equity above capital.
 
-- Every hour it logs `profit`, or `distribution_due` once profit reaches `EQX_DISTRIBUTE_MIN_USD` (default $50), with the split: `to_burn_usd` (70%) and `to_compound_usd` (30%).
-- To distribute: withdraw `to_burn_usd` from the desks to the Solana buyback wallet as SOL, run `LIVE=1 npm run buyback` from the repo root, then `python -m equinox_bot distribute`. The 30% becomes capital and keeps trading.
-- When you send more fees to the desks: `python -m equinox_bot deposit <usd> [note]`.
-- `python -m equinox_bot profit` prints the ledger now.
+- Live, capital starts from `EQX_INITIAL_CAPITAL_USD`, or else each desk's `depositedUsd` in `config/treasury.json`. With no capital recorded it alerts `capital_unknown` and never reports a distribution.
+- Every hour it logs `profit`, or `distribution_due` once profit reaches `EQX_DISTRIBUTE_MIN_USD` (default $50), with the split: `to_burn_usd` and `to_compound_usd`. The split is `profitSplit` in `config/treasury.json` (70/30); `EQX_BURN_PCT` can't disagree with it.
+- To distribute: withdraw `to_burn_usd` from the desks to the Solana buyback wallet as SOL, then `python -m equinox_bot distribute <usd withdrawn>`, then `LIVE=1 npm run buyback` from the repo root. Booking takes the amount withdrawn: a $70 burn at 70% settles $100 of profit and $30 becomes capital, so nothing is split twice. It refuses a burn bigger than the profit allows.
+- Routed fees are recorded by `npm run route` in the journal. By hand: `python -m equinox_bot deposit <usd> [note] [--desk desk-hl] [--id <tx signature>]`.
+- `python -m equinox_bot profit` prints the ledger now, including journal entries the loop hasn't booked yet.
+
+Only the running loop writes the state file. `deposit` and `distribute` append to the journal under a file lock, and the loop books each entry once, by id, on its next step. A second trading process on the same state file refuses to start.
 
 Withdrawals need the desk's main wallet; the bot's keys can't withdraw. That's deliberate.
 
@@ -45,23 +49,34 @@ python -m equinox_bot scan      # pairs it would open right now, trades nothing
 python -m equinox_bot once      # one paper step
 python -m equinox_bot run       # paper loop
 python -m equinox_bot profit    # equity, capital and the 70/30 split now
-python -m equinox_bot deposit 500 "desk A"   # record fees sent to the desks
-python -m equinox_bot distribute             # book the split after the burn share is sent
+python -m equinox_bot deposit 500 "desk A" --desk desk-hl   # record capital sent to the desks
+python -m equinox_bot distribute 70          # book a $70 burn withdrawal, after it's sent
 EQX_MODE=live python -m equinox_bot run
 ```
 
 The bot runs in paper mode unless `EQX_MODE=live`. Paper mode:
 - fills at live prices with fees and spread
 - earns or pays the real funding rates
-- starts each venue with `EQX_PAPER_USD_PER_VENUE` (set 500 for two $500 desks)
+- starts each venue with `EQX_PAPER_USD_PER_VENUE` (default 500, the size of the real desks)
 
-Kill switch: create `bot/STOP`, or the file at `EQX_STOP_PATH`. The next step closes every position and the bot exits.
+Kill switch: create `bot/STOP` (the file at `EQX_STOP_PATH`; `/data/STOP` in Docker), or set `EQX_KILL=1` (a Railway variable or `bot/.env`; it takes effect on the restart that follows). The bot closes every position and keeps retrying, with backoff and an alert each round, until both venues report flat. It never exits with a leg open. Then it idles without trading; delete the file (or unset `EQX_KILL`) to let it trade again.
+
+## Running it on a server
+
+- `docker compose up -d --build` from the repo root: restarts unless stopped, keeps state in a volume.
+- Railway: `railway.json` builds `bot/Dockerfile` with an always-restart policy. Mount a volume at `/data` (state, journal, STOP) and set the keys as variables.
+- `status.json` is served at `/status` on `PORT` (8080 in the image): state, last step, equity, pairs with both legs, ledger, and any action needed. Point the site's `BOT_STATUS_URL` at it to show the heartbeat and count routed fees as deposits.
+- `ALERT_WEBHOOK_URL` (Discord, Slack, or Telegram's sendMessage with `ALERT_CHAT_ID`) gets errors, the kill switch, unwind retries, `distribution_due`, de-risking, legs closed without a partner, low margin (a venue's notional above 1.2x the target leverage of its equity) and actions needed, each at most once per 15 minutes.
+
+## Hyperliquid collateral
+
+The xyz dex has its own USDC. The bot counts as margin only what it can trade with: USDC on the xyz dex; plus the main perp dex with DEX abstraction on; or the larger of the perp books and spot USDC in unified mode. Bridged SOL lands on spot as USOL; the bot sells it for USDC every hour. Moving that USDC into the xyz dex is a `sendAsset` transfer, which only the account's main wallet can sign. With the agent key the bot logs, alerts and publishes `action_needed` with the amount and the exact move (Portfolio -> Transfer, spot -> xyz). Switch the account to unified mode once and spot USDC is margin with no transfers.
 
 ## Keys
 
 Keys are read only from the environment (see `.env.example`). Never commit them.
 
-- `HL_AGENT_KEY`: a Hyperliquid API wallet for your account. It can trade but cannot withdraw.
+- `HL_AGENT_KEY`: a Hyperliquid API wallet for your account. It can trade but cannot withdraw or move funds between spot and perp dexes.
 - `LIGHTER_API_KEY`: a Lighter API key registered to your account. It can trade, and can withdraw only back to your own address.
 
 Lighter refuses orders from some regions (code 20558), so run the bot from a server in a region Lighter serves.

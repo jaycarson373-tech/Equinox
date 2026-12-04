@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.vercel
+**/__pycache__
+**/.pytest_cache
+bot/state.json*
+bot/journal.jsonl
+bot/status.json*
+bot/STOP
+.env
+bot/.env

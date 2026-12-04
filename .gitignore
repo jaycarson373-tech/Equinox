@@ -9,6 +9,8 @@ __pycache__/
 .pytest_cache/
 bot/state.json
 bot/state.json.tmp
+bot/state.json.lock
+bot/journal.jsonl
+bot/status.json
+bot/status.json.tmp
 bot/STOP
-contracts/cache/
-contracts/artifacts/

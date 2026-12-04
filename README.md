@@ -46,8 +46,8 @@ pip install -r bot/requirements.txt && (cd bot && python -m pytest -q)
 ## Go live, in order
 
 1. **Make the wallets.** Two new Solana keypairs (fee wallet, buyback wallet), a Hyperliquid account with an API
-   wallet, and a Lighter account with an API key. Fund each desk by hand from any wallet other than the fee wallet
-   with the amount in its `depositedUsd` (500 each in `config/treasury.json`); routed fees are counted on top.
+   wallet, and a Lighter account with an API key. The desks run on routed fees alone. To seed one, send funds from
+   any wallet other than the fee wallet and put the amount in its `depositedUsd` in `config/treasury.json` (0 by default).
 2. **Railway (the bot).** New project, Deploy from GitHub repo, this repo. `railway.json` builds `bot/Dockerfile`.
    Add a volume mounted at `/data`, and under Networking generate a public domain. Variables:
 

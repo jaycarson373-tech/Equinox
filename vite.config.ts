@@ -19,6 +19,7 @@ export default defineConfig({
               res.end(JSON.stringify({ error: `${label} is unavailable right now (${e.message}).` }));
             }
           });
+        route("/api/elysium", "/api/elysium.ts", "elysium", "Elysium data");
         route("/api/opportunities", "/api/opportunities.ts", "loadOpportunities", "Market data");
         route("/api/treasury", "/api/treasury.ts", "treasury", "Wallet data");
         route("/api/claims", "/api/claims.ts", "claims", "Claim history");

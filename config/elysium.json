@@ -1,0 +1,23 @@
+{
+  "edition": "elysium",
+  "chain": { "id": 99901, "name": "Elysium", "rpc": "https://rpc.elysium.kinetiq.xyz", "explorer": "https://elysium.kinetiq.xyz", "gas": "HYPE" },
+  "token": { "symbol": "EQX", "name": "Equinox", "address": "", "launchpad": "Montra", "x": "" },
+  "contracts": {
+    "feeVault": "",
+    "burnEngine": "",
+    "bridge": "",
+    "operator": "",
+    "deployBlock": 0
+  },
+  "montra": {
+    "factory": "0x38d3ef3a06d18fa3286fb5deafe611be725fcd15",
+    "hook": "0x6b1216a40b65c83e9c9e18a562c446697b8cf8ec",
+    "poolManager": "0xe2e105d3f7209a9da11f83ccf3e7398a753823f1",
+    "api": "https://api.montramarkets.xyz/api",
+    "app": "https://montramarkets.xyz"
+  },
+  "routes": [
+    { "desk": "desk-hl", "leg": "hyperliquid", "share": 50, "note": "Relay: Elysium HYPE to Hyperliquid perps USDC, into the desk account" },
+    { "desk": "desk-lighter", "leg": "arbitrum", "share": 50, "note": "Relay: Elysium HYPE to Arbitrum USDC, into Lighter's deposit address" }
+  ]
+}

@@ -9,8 +9,15 @@
                                     record fees (or capital) sent to the desks; --id makes it count once
     python -m equinox_bot distribute <burn_usd>
                                     book a burn withdrawal, after it has left the desks
+    python -m equinox_bot elysium [status|tick|return <usd>|ack <id> <note>]
+                                    the Elysium edition's money loop (see equinox_bot/elysium/cli.py)
 
-Routed fees book themselves in live mode: the bot reads the site's /api/deposits (EQX_DEPOSITS_URL), which lists
+Edition: EQX_CHAIN=elysium (this branch's default) runs the Elysium pipeline inside the loop every
+ELY_EVERY_SECONDS: claim Montra fees into the FeeVault, release and bridge them to the desks with Relay, book
+each bridged amount as capital once Relay fills it, and burn whatever HYPE reached the BurnEngine. Dry run unless
+LIVE=true. EQX_CHAIN=solana is the pump.fun edition on `main`: routed fees come from the site's /api/deposits.
+
+Solana edition: routed fees book themselves in live mode: the bot reads the site's /api/deposits (EQX_DEPOSITS_URL), which lists
 every transfer from the fee wallet to the desks' deposit addresses, read from chain, and books each once by its
 transaction signature. `deposit` is only for capital sent some other way.
 
@@ -134,8 +141,14 @@ def strategy_desks(treasury: dict | None = None) -> set[str] | None:
     return ids or None
 
 
-def distribution_steps(burn_usd: float, buyback: str | None) -> str:
+def distribution_steps(burn_usd: float, buyback: str | None, chain: str = "solana") -> str:
     """What the operator does when a distribution is due. Withdrawing needs the desk's main wallet, by design."""
+    if chain == "elysium":
+        return (f"move ${burn_usd:.2f} of USDC to the Hyperliquid desk's main perps balance (Lighter profit goes over "
+                f"Arbitrum first), then run `LIVE=true HL_MASTER_KEY=<desk main key> python -m equinox_bot elysium return "
+                f"{burn_usd:.2f}` in a shell on the bot's server (the key lives only in that shell). Relay brings it to "
+                f"Elysium as HYPE; the next pipeline tick funds the BurnEngine and burns $EQX. The return is booked as a "
+                f"distribution when it leaves the desk.")
     to = buyback or "the buyback wallet (shown on the site)"
     return (f"withdraw ${burn_usd:.2f} from the desks to {to} as SOL with the desk's main wallet "
             f"(Hyperliquid app: swap USDC to SOL on spot, then Withdraw -> SOL -> Solana address), then run "
@@ -207,6 +220,36 @@ def leg_view(v: str, p) -> dict:
             "funding_usd": round(p.funding_usd, 4), "upnl_usd": round(p.upnl, 2)}
 
 
+def elysium_pipeline(cfg: Config, log_fn=log):
+    """The Elysium pipeline for this bot's journal and state directory, or (None, why) when it can't run."""
+    from .elysium.pipeline import build
+    try:
+        p = build(journal=cfg.journal, state_dir=os.path.dirname(cfg.state_path) or ".", burn_pct=cfg.burn_pct,
+                  desk_live=cfg.live, log=lambda event, **kw: log_fn(event, **kw))
+        return p, None
+    except Exception as e:  # noqa: BLE001 - not deployed yet, or misconfigured: the desk still trades
+        return None, f"{type(e).__name__}: {e}"[:300]
+
+
+def elysium_cmd(cfg: Config, state: dict, args: list[str]) -> None:
+    from .elysium import cli
+    p, why = elysium_pipeline(cfg)
+    if p is None:
+        raise SystemExit(f"the Elysium pipeline can't start: {why}")
+
+    def check_profit(usd: float) -> None:
+        equity = Engine(cfg, build_venues(cfg, state)).nav_usd()
+        led = pending_ledger(cfg)
+        for e in initial_deposits(cfg, led, equity):
+            led.apply(e)
+        try:
+            led.check_distribution(equity - usd, usd, cfg.burn_pct)
+        except ValueError as e:
+            raise SystemExit(str(e).replace("Withdraw first, then book what was sent.", "Return at most the burn share of booked profit.")) from None
+
+    print(cli.dump(cli.run(p, args, check_profit=check_profit)))
+
+
 def run(cmd: str, args: list[str]) -> None:
     cfg = Config.from_env()
     feed = Feed()
@@ -219,6 +262,9 @@ def run(cmd: str, args: list[str]) -> None:
         return
 
     state = load_state(cfg.state_path)
+    if cmd == "elysium":
+        elysium_cmd(cfg, state, args)
+        return
     if cmd in ("profit", "deposit", "distribute"):
         equity = Engine(cfg, build_venues(cfg, state)).nav_usd() if cmd != "deposit" else None
         if cmd != "profit":
@@ -247,6 +293,10 @@ def run(cmd: str, args: list[str]) -> None:
                     "accounts": public_accounts(lighter_l1=lighter_l1_address(int(li_idx)) if li_idx.isdigit() else None)}
     desk_ids = strategy_desks()
     last_deposits, buyback = 0.0, None
+    elysium, last_ely = None, 0.0
+    if cfg.chain == "elysium":
+        elysium, why = elysium_pipeline(cfg)
+        status["elysium"] = {"enabled": elysium is not None, **({"reason": why} if why else {})}
     if cfg.status_port and cmd == "run":
         serve_status(cfg.status_file, cfg.status_port)
     log("start", mode=status["mode"], capital_usd=round(ledger.capital_usd, 2), journal=cfg.journal,
@@ -256,7 +306,7 @@ def run(cmd: str, args: list[str]) -> None:
         log(event, **kw)
         alerter.send(event, kw)
 
-    if cfg.live and not cfg.deposits_url:
+    if cfg.live and cfg.chain == "solana" and not cfg.deposits_url:
         notify("action_needed", message="EQX_DEPOSITS_URL is not set: routed fees won't be booked as capital, "
                "so they'd show up as profit. Set it to https://<site>/api/deposits")
 
@@ -280,8 +330,21 @@ def run(cmd: str, args: list[str]) -> None:
     while True:
         now = time.time()
         # deposits are read right before the profit check too, so a fresh deposit never counts as profit
-        deposits_ok = not (cfg.live and cfg.deposits_url)
-        if not deposits_ok and (now - last_deposits >= cfg.deposits_every or now - last_tick >= cfg.profit_every):
+        deposits_ok = not (cfg.live and cfg.deposits_url and cfg.chain == "solana")
+        if elysium is not None and (now - last_ely >= elysium.cfg.every or now - last_tick >= cfg.profit_every):
+            try:
+                r = elysium.tick()
+                log("elysium", **{k: v for k, v in r.items() if k != "actions"}, actions=r["actions"])
+                for a in r["actions"]:
+                    if a.get("error") or a.get("state") == "failed":
+                        notify("elysium_attention", **a)
+            except Exception as e:  # noqa: BLE001
+                notify("error", action="elysium", error=f"{type(e).__name__}: {e}")
+            last_ely = now
+            status["elysium"] = {"enabled": True, **elysium.public_status()}
+        if elysium is not None and elysium.ledger.inflight():
+            deposits_ok = False      # a bridge in flight may land before it's booked: don't call it profit yet
+        if not deposits_ok and cfg.chain == "solana" and (now - last_deposits >= cfg.deposits_every or now - last_tick >= cfg.profit_every):
             try:
                 added, body = sync_deposits(cfg.deposits_url, cfg.journal, ledger.applied, desk_ids)
                 buyback = body.get("buyback") or buyback
@@ -323,8 +386,8 @@ def run(cmd: str, args: list[str]) -> None:
                 for a in actions:
                     notify("action_needed", **a)
                 if not deposits_ok:
-                    log("profit", waiting="the deposit list (EQX_DEPOSITS_URL) is unavailable or incomplete, so "
-                        "unbooked deposits could look like profit; no profit check this hour")
+                    log("profit", waiting="a deposit may have landed that isn't booked yet (deposit list unavailable, "
+                        "or a Relay bridge in flight), so it could look like profit; no profit check this hour")
                 elif ledger.capital_usd <= 0 and cfg.live:
                     notify("capital_unknown", message="no capital recorded: set depositedUsd in config/treasury.json "
                            "or EQX_INITIAL_CAPITAL_USD, or record deposits; no distribution is reported until then")
@@ -332,7 +395,7 @@ def run(cmd: str, args: list[str]) -> None:
                     line = profit_line(ledger, nav, cfg.burn_pct)
                     due = line["to_burn_usd"] + line["to_compound_usd"] >= cfg.distribute_min_usd
                     if due:
-                        notify("distribution_due", **line, message=distribution_steps(line["to_burn_usd"], buyback))
+                        notify("distribution_due", **line, message=distribution_steps(line["to_burn_usd"], buyback, cfg.chain))
                     else:
                         log("profit", **line)
                 last_tick = now
@@ -359,7 +422,7 @@ def run(cmd: str, args: list[str]) -> None:
 
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
-    if cmd not in ("run", "once", "scan", "unwind", "profit", "deposit", "distribute"):
+    if cmd not in ("run", "once", "scan", "unwind", "profit", "deposit", "distribute", "elysium"):
         raise SystemExit(__doc__)
     run(cmd, sys.argv[2:])
 

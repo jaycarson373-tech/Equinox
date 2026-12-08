@@ -130,6 +130,7 @@ def live_once(tmp_path, monkeypatch, sync):
     monkeypatch.setenv("EQX_STATE_PATH", str(tmp_path / "state.json"))
     monkeypatch.setenv("EQX_STOP_PATH", str(tmp_path / "STOP"))
     monkeypatch.setenv("EQX_DEPOSITS_URL", "https://site/api/deposits")
+    monkeypatch.setenv("EQX_CHAIN", "solana")              # the pump.fun edition reads routed fees from the site
     monkeypatch.setenv("EQX_INITIAL_CAPITAL_USD", "1000")
     monkeypatch.setattr(M, "build_venues", lambda cfg, state: {HL: PaperVenue(HL, 700, 0, 0), LIGHTER: PaperVenue(LIGHTER, 700, 0, 0)})
     monkeypatch.setattr(M, "sync_deposits", sync)

@@ -41,6 +41,7 @@ def _s(name: str, default: str = "") -> str:
 @dataclass
 class Config:
     live: bool = False                     # EQX_MODE=live to trade real money; anything else is paper
+    chain: str = "elysium"                 # EQX_CHAIN: elysium (this branch: Montra + Relay) or solana (main: pump.fun)
     loop_seconds: int = 60
 
     # strategy
@@ -90,6 +91,9 @@ class Config:
     def from_env(cls) -> "Config":
         c = cls()
         c.live = _s("EQX_MODE", "paper").lower() == "live"
+        c.chain = _s("EQX_CHAIN", c.chain).lower()
+        if c.chain not in ("elysium", "solana"):
+            raise ValueError("EQX_CHAIN must be elysium or solana")
         c.loop_seconds = _i("EQX_LOOP_SECONDS", c.loop_seconds)
         c.max_pairs = _i("EQX_MAX_PAIRS", c.max_pairs)
         c.min_gap_apr = _f("EQX_MIN_GAP_APR", c.min_gap_apr)

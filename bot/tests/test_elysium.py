@@ -521,3 +521,29 @@ def test_repo_config_is_the_elysium_edition_with_no_keys():
     assert sum(r["share"] for r in ed["routes"]) == 100
     text = json.dumps(ed).lower()
     assert "key" not in text and "secret" not in text
+
+
+# ---------------------------------------------------------------------- 6. inside the bot's loop
+
+def test_loop_reports_the_pipeline_off_until_contracts_exist(tmp_path, monkeypatch):
+    import equinox_bot.main as M
+    from equinox_bot.feeds import FeedError
+    monkeypatch.setenv("EQX_STATE_PATH", str(tmp_path / "state.json"))
+    monkeypatch.setenv("EQX_STOP_PATH", str(tmp_path / "STOP"))
+    monkeypatch.setenv("EQX_ELYSIUM_CONFIG", str(tmp_path / "none.json"))
+    monkeypatch.delenv("ELY_VAULT_ADDRESS", raising=False)
+
+    class F:
+        def opportunities(self):
+            raise FeedError("down")
+    monkeypatch.setattr(M, "Feed", F)
+    M.run("once", [])
+    st = json.loads((tmp_path / "status.json").read_text())
+    assert st["elysium"]["enabled"] is False and "ELY_VAULT_ADDRESS" in st["elysium"]["reason"]
+
+
+def test_distribution_message_names_the_elysium_return():
+    import equinox_bot.main as M
+    msg = M.distribution_steps(70.0, None, "elysium")
+    assert "elysium return 70.00" in msg and "HL_MASTER_KEY" in msg
+    assert "Solana" in M.distribution_steps(70.0, None, "solana")

@@ -1,0 +1,133 @@
+<!doctype html>
+<html><head><meta charset="utf-8" />
+<title>Equinox trailer</title>
+<!-- 22 s, 1280x720. Rendered frame by frame: brand/render.cjs calls window.render(ms) and captures each frame,
+     then ffmpeg encodes H.264. Figures come from brand/snapshot.json (live public data at capture time). -->
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root { --paper:#f3efe7; --ink:#15171c; --night:#0c0e13; --night-ink:#ece8df; --muted:#8e929b; --sun:#d9774a; --moon:#c8ccd4; --hair:rgba(236,232,223,.16); }
+  html,body { margin:0; width:1280px; height:720px; overflow:hidden; background:var(--night); color:var(--night-ink); font-family:'Inter Tight',sans-serif; }
+  .scene { position:absolute; inset:0; opacity:0; }
+  .serif { font-family:'Instrument Serif',serif; font-weight:400; }
+  .mono { font-family:'IBM Plex Mono',monospace; letter-spacing:.16em; text-transform:uppercase; font-size:14px; color:var(--muted); }
+  .center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  /* 1 */
+  #s1 img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #s1 .shade { position:absolute; inset:0; background:radial-gradient(ellipse at 50% 46%, rgba(10,12,18,.12), rgba(10,12,18,.55) 78%); }
+  #s1 h1 { font-size:96px; line-height:1; margin:0; color:#fff; letter-spacing:-.01em; }
+  #s1 .mono { color:rgba(255,255,255,.8); margin-bottom:26px; }
+  /* 2 */
+  .flow { display:flex; align-items:center; gap:22px; margin-top:44px; }
+  .node { border:1px solid var(--hair); padding:18px 22px; min-width:170px; text-align:left; }
+  .node b { display:block; font:400 30px/1.1 'Instrument Serif',serif; }
+  .node span { font:400 13px 'IBM Plex Mono',monospace; color:var(--muted); letter-spacing:.06em; }
+  .arrow { width:60px; height:1px; background:var(--night-ink); position:relative; }
+  .arrow::after { content:""; position:absolute; right:0; top:-4px; border-left:8px solid var(--night-ink); border-top:4.5px solid transparent; border-bottom:4.5px solid transparent; }
+  .lead { font-size:54px; line-height:1.08; margin:0; }
+  /* 3 */
+  #s3 { background:var(--paper); color:var(--ink); }
+  #s3 .mono { color:#77726a; }
+  table { border-collapse:collapse; margin-top:34px; width:820px; font-size:22px; }
+  td { padding:15px 0; border-bottom:1px solid rgba(21,23,28,.14); text-align:left; }
+  td.n { text-align:right; font:400 22px 'IBM Plex Mono',monospace; color:var(--sun); }
+  td.v { color:#3a3c42; font-size:18px; }
+  tr { opacity:0; }
+  .fine { font:400 13px 'Inter Tight',sans-serif; color:#77726a; margin-top:20px; }
+  /* 4 */
+  #s4 .half { position:absolute; left:0; right:0; height:50%; }
+  #s4 .top { top:0; background:var(--paper); }
+  #s4 .bot { bottom:0; background:var(--night); }
+  #s4 .bar { position:absolute; left:50%; width:6px; background:var(--sun); transform:translateX(-50%); }
+  #s4 .bar.up { bottom:50%; }
+  #s4 .bar.down { top:50%; background:var(--moon); }
+  #s4 .lab { position:absolute; left:0; right:0; text-align:center; font:400 44px 'Instrument Serif',serif; }
+  #s4 .lab.t { top:90px; color:var(--ink); }
+  #s4 .lab.b { bottom:90px; color:var(--night-ink); }
+  #s4 .cap { position:absolute; left:0; right:0; top:50%; transform:translateY(-50%); text-align:center; }
+  #s4 .cap span { background:var(--sun); color:#fff; font:500 15px 'IBM Plex Mono',monospace; letter-spacing:.14em; padding:10px 16px; text-transform:uppercase; }
+  /* 5 */
+  .big { font-size:200px; line-height:.9; margin:10px 0 0; }
+  .chain { display:flex; gap:18px; align-items:center; font:400 34px 'Instrument Serif',serif; margin-top:34px; }
+  .chain i { font-style:normal; color:var(--muted); font-family:'IBM Plex Mono',monospace; font-size:20px; }
+  .chain .dead { font:400 26px 'IBM Plex Mono',monospace; color:var(--sun); }
+  /* 6 */
+  #s6 { background:linear-gradient(180deg, var(--paper) 50%, var(--night) 50%); }
+  #s6 .word { position:absolute; inset:0; display:grid; place-items:center; font:400 330px/1 'Instrument Serif',serif; letter-spacing:-.035em; }
+  #s6 .d { color:var(--ink); clip-path:inset(0 0 50% 0); }
+  #s6 .n { color:var(--night-ink); clip-path:inset(50% 0 0 0); }
+  #s6 .tag { position:absolute; left:0; right:0; bottom:70px; text-align:center; }
+  #s6 .tag p { font:400 30px 'Instrument Serif',serif; margin:0 0 14px; color:var(--night-ink); }
+</style></head>
+<body>
+<section class="scene" id="s1">
+  <img src="../public/photos/horizon-2400.jpg" alt="" id="s1img" />
+  <div class="shade"></div>
+  <div class="center"><span class="mono">$EQX · Montra on Elysium</span><h1 class="serif" id="s1h">Every trade<br />funds the desk.</h1></div>
+</section>
+<section class="scene" id="s2">
+  <div class="center">
+    <span class="mono">Where the fees go</span>
+    <p class="lead serif">Creator fees, locked to a vault.</p>
+    <div class="flow">
+      <div class="node"><b>$EQX trade</b><span>Montra · v4 pool</span></div><div class="arrow"></div>
+      <div class="node"><b>Fee vault</b><span>Elysium · capped</span></div><div class="arrow"></div>
+      <div class="node"><b>The desk</b><span>Relay → HL · Lighter</span></div>
+    </div>
+  </div>
+</section>
+<section class="scene" id="s3">
+  <div class="center">
+    <span class="mono" id="s3cap">Live funding gaps</span>
+    <p class="lead serif" style="color:var(--ink)">The desk collects the gap.</p>
+    <table id="rows"></table>
+    <p class="fine" id="s3fine"></p>
+  </div>
+</section>
+<section class="scene" id="s4">
+  <div class="half top"></div><div class="half bot"></div>
+  <div class="bar up" id="b1"></div><div class="bar down" id="b2"></div>
+  <div class="lab t">Short where funding is high.</div>
+  <div class="lab b">Long where it's low.</div>
+  <div class="cap"><span id="s4cap">Price cancels · the gap pays</span></div>
+</section>
+<section class="scene" id="s5">
+  <div class="center">
+    <span class="mono">Desk profit</span>
+    <p class="big serif" id="pct">0%</p>
+    <div class="chain"><span>profit</span><i>→</i><span>HYPE</span><i>→</i><span style="color:var(--sun)">$EQX</span><i>→</i><span class="dead">0x…dEaD</span></div>
+    <p class="mono" style="margin-top:30px">burned on Elysium · 30% compounds on the desk</p>
+  </div>
+</section>
+<section class="scene" id="s6">
+  <div class="word d">Equinox</div><div class="word n">Equinox</div>
+  <div class="tag"><p>Every trade funds the desk.</p><span class="mono">$EQX · Montra on Elysium</span></div>
+</section>
+<script>
+  const snap = window.SNAP || { pairs: [], capturedAt: '' };
+  const fmtUsd = n => n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : '$' + (n / 1e3).toFixed(0) + 'K';
+  document.getElementById('rows').innerHTML = snap.pairs.slice(0, 4).map(p =>
+    `<tr><td><b>${p.market}</b></td><td class="v">short ${p.shortVenue} · long ${p.longVenue}</td><td class="v">${fmtUsd(p.liquidityUsd)} deep</td><td class="n">${p.fundingGapApr.toFixed(1)}% / yr</td></tr>`).join('');
+  const when = snap.capturedAt ? new Date(snap.capturedAt).toUTCString().replace(':00 GMT', ' UTC').slice(5) : '';
+  document.getElementById('s3cap').textContent = 'Live funding gaps · Hyperliquid × Lighter';
+  document.getElementById('s3fine').textContent = `Real data, captured ${when}. Gross yearly gaps before costs. Gaps move every hour.`;
+  const T = [['s1', 0, 3600], ['s2', 3600, 7200], ['s3', 7200, 11800], ['s4', 11800, 15400], ['s5', 15400, 18800], ['s6', 18800, 22000]];
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const ease = x => 1 - Math.pow(1 - clamp(x), 3);
+  const op = (t, a, b, last) => Math.min(a === 0 ? 1 : ease((t - a) / 450), last ? 1 : ease((b - t) / 450));
+  window.render = t => {
+    for (const [id, a, b] of T) document.getElementById(id).style.opacity = t < a || t >= b ? (id === 's6' && t >= b ? 1 : 0) : op(t, a, b, id === 's6');
+    document.getElementById('s1img').style.transform = `scale(${1.12 - 0.08 * ease(t / 3600)})`;
+    document.getElementById('s1h').style.transform = `translateY(${18 * (1 - ease((t - 200) / 1200))}px)`;
+    document.getElementById('s1h').style.opacity = ease((t - 200) / 1000);
+    document.querySelectorAll('#s2 .node, #s2 .arrow').forEach((n, k) => { n.style.opacity = ease((t - 4100 - k * 260) / 500); });
+    document.querySelectorAll('#rows tr').forEach((r, k) => { r.style.opacity = ease((t - 7900 - k * 300) / 500); });
+    const g = ease((t - 12200) / 1400) * 160;
+    document.getElementById('b1').style.height = g + 'px';
+    document.getElementById('b2').style.height = g + 'px';
+    document.getElementById('s4cap').parentElement.style.opacity = ease((t - 13300) / 500);
+    document.getElementById('pct').textContent = Math.round(70 * ease((t - 15800) / 1800)) + '%';
+    document.querySelector('#s6 .tag').style.opacity = ease((t - 19600) / 700);
+  };
+  window.render(0);
+</script>
+</body></html>

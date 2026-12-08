@@ -1,0 +1,68 @@
+{
+ "capturedAt": "2026-12-08T00:58:05Z",
+ "source": "Equinox /api/opportunities (Hyperliquid xyz metaAndAssetCtxs + Lighter funding-rates), Hyperliquid allMids",
+ "hypeUsd": 57.388,
+ "topFiveGapApr": 47.02,
+ "markets": 77,
+ "pairs": [
+  {
+   "market": "BRENTOIL",
+   "assetClass": "Commodities",
+   "fundingGapApr": 87.7,
+   "shortVenue": "Lighter",
+   "longVenue": "Hyperliquid",
+   "liquidityUsd": 1965185
+  },
+  {
+   "market": "STRC",
+   "assetClass": "Equities",
+   "fundingGapApr": 67.5,
+   "shortVenue": "Hyperliquid",
+   "longVenue": "Lighter",
+   "liquidityUsd": 715821
+  },
+  {
+   "market": "UNITREE",
+   "assetClass": "Equities",
+   "fundingGapApr": 44.3,
+   "shortVenue": "Lighter",
+   "longVenue": "Hyperliquid",
+   "liquidityUsd": 663074
+  },
+  {
+   "market": "NATGAS",
+   "assetClass": "Commodities",
+   "fundingGapApr": 19.5,
+   "shortVenue": "Hyperliquid",
+   "longVenue": "Lighter",
+   "liquidityUsd": 1335185
+  },
+  {
+   "market": "AAPL",
+   "assetClass": "Equities",
+   "fundingGapApr": 16.1,
+   "shortVenue": "Lighter",
+   "longVenue": "Hyperliquid",
+   "liquidityUsd": 3437709
+  },
+  {
+   "market": "SKHX",
+   "assetClass": "Equities",
+   "fundingGapApr": 13.6,
+   "shortVenue": "Lighter",
+   "longVenue": "Hyperliquid",
+   "liquidityUsd": 1660506
+  }
+ ],
+ "protocol": {
+  "profitSplit": "70/30",
+  "chain": "Elysium (99901)",
+  "launchpad": "Montra",
+  "bridge": "Relay",
+  "desks": [
+   "Hyperliquid",
+   "Lighter"
+  ]
+ },
+ "note": "A snapshot of live public data at capture time, used in the trailer and posts. Gaps move every hour. No $EQX figures: the coin had not launched when this was captured."
+}

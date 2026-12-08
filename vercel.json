@@ -48,16 +48,9 @@
     },
     "api/cron/buyback.ts": {
       "maxDuration": 300
-    }
-  },
-  "crons": [
-    {
-      "path": "/api/cron/route",
-      "schedule": "7 * * * *"
     },
-    {
-      "path": "/api/cron/buyback",
-      "schedule": "37 * * * *"
+    "api/elysium.ts": {
+      "maxDuration": 60
     }
-  ]
+  }
 }

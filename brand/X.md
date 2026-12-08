@@ -2,7 +2,7 @@
 
 **Handle ideas:** @equinoxdesk · @eqx_ely · @equinox_eqx
 **Name:** Equinox
-**Bio (157):** Every $EQX trade funds a market-neutral desk on Hyperliquid and Lighter. 70% of its profit buys $EQX on Elysium and burns it. Every wallet is public.
+**Bio (149 characters):** Every $EQX trade funds a market-neutral desk on Hyperliquid and Lighter. 70% of its profit buys $EQX on Elysium and burns it. Every wallet is public.
 **Location:** Montra × Elysium · **Link:** the site
 **Avatar:** `x-avatar.png` · **Header:** `x-banner.png` · **Link preview:** `og.png` (also `public/og.png`) · **Pinned video:** `equinox-trailer.mp4`
 

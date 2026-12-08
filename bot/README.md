@@ -1,5 +1,9 @@
 # Equinox bot
 
+> On the `elysium` branch the bot also runs the Elysium edition's money loop (`EQX_CHAIN=elysium`, the default here): see
+> "Elysium edition" at the end and `equinox_bot/elysium/`. The Solana steps below (buyback wallet, `/api/deposits`) apply
+> to `EQX_CHAIN=solana`, the pump.fun edition on `main`.
+
 Runs the Equinox desk, which the $EQX trading fee funds: delta-neutral pairs on real-world-asset perps, with one leg on Hyperliquid's xyz dex and one on Lighter. Profit is split 70% to buyback & burn and 30% compounding.
 
 ## What it does every minute
@@ -87,3 +91,22 @@ Lighter refuses orders from some regions (code 20558), so run the bot from a ser
 ```
 cd bot && python -m pytest -q
 ```
+
+## Elysium edition
+
+`equinox_bot/elysium/` claims $EQX's Montra creator fees into the EquinoxFeeVault, releases them under caps, bridges
+them with Relay (HYPE on Elysium to USDC on Hyperliquid, and to USDC on Arbitrum into Lighter), books each filled bridge
+as capital (`relay:<request id>` in the journal, once), and burns whatever HYPE reaches the BurnEngine. Every step is a
+row in `elysium.sqlite` beside the state file, with its transaction hash and Relay request; live rows are published in
+`/status` under `elysium`.
+
+```
+python -m equinox_bot elysium status            # the live gate, the vault and engine on chain, the ledger's totals
+python -m equinox_bot elysium tick              # one pass (dry run unless LIVE=true and every check passes)
+LIVE=true HL_MASTER_KEY=... python -m equinox_bot elysium return 70   # the burn share home, after distribution_due
+python -m equinox_bot elysium ack <row id> <note>   # clear an unknown outcome after checking it by hand
+```
+
+Dry run by default; caps and the live gate are in `bot/.env.example` and the root README. `tests/test_elysium.py` covers
+the quote checks (against recorded live Relay quotes), the ledger, the gate, the caps, reconciliation and the journal;
+`tests/test_elysium_fork.py` runs the whole loop on an anvil fork of Elysium (`contracts/rehearse.sh`).

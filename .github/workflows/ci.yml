@@ -19,3 +19,11 @@ jobs:
         with: { python-version: "3.11" }
       - run: pip install -r bot/requirements.txt
       - run: cd bot && python -m pytest -q
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: cd contracts && ./setup.sh && forge build
+      # fork tests run against live Elysium (the real Montra factory, hook and Uniswap v4 PoolManager)
+      - run: cd contracts && forge test

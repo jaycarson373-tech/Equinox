@@ -1,0 +1,18 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+test = "test"
+script = "script"
+solc = "0.8.26"
+optimizer = true
+optimizer_runs = 200
+evm_version = "cancun"
+remappings = ["forge-std/=lib/forge-std/src/", "v4-core/=lib/v4-core/"]
+
+# Elysium (Kinetiq) mainnet, chainId 99901. Fork tests read live state: `forge test` (needs network).
+[rpc_endpoints]
+elysium = "https://rpc.elysium.kinetiq.xyz"
+
+[lint]
+lint_on_build = false

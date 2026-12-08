@@ -14,3 +14,9 @@ bot/journal.jsonl
 bot/status.json
 bot/status.json.tmp
 bot/STOP
+contracts/lib
+contracts/out
+contracts/cache
+contracts/broadcast
+bot/elysium.sqlite*
+test-results/

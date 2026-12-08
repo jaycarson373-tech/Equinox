@@ -62,7 +62,8 @@ class Master:
 def fork():
     snap = rpc("evm_snapshot", [])
     yield
-    rpc("evm_revert", [snap])
+    if not os.environ.get("ELY_FORK_KEEP"):     # KEEP=1 contracts/rehearse.sh keeps the result for the site
+        rpc("evm_revert", [snap])
 
 
 def test_the_whole_loop_on_a_fork_of_elysium(fork, tmp_path):
@@ -81,6 +82,7 @@ def test_the_whole_loop_on_a_fork_of_elysium(fork, tmp_path):
     r = p.tick()
     assert r["mode"] == "live", r
     rows = {a["step"]: a for a in r["actions"]}
+    assert not [a for a in r["actions"] if a.get("error")], r["actions"]
     assert rows["claim"]["state"] == "confirmed" and rows["release"]["state"] == "confirmed"
     assert int(rows["release"]["amount"]) <= cfg.max_release_wei_per_run
     bridges = [a for a in r["actions"] if a["step"] == "bridge"]

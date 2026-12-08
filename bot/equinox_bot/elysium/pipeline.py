@@ -134,12 +134,17 @@ class ElyConfig:
         return c
 
 
-def hype_usd_from_hyperliquid(get=None) -> float:
+def hype_usd_from_hyperliquid(get=None, tries: int = 3) -> float:
     post = get or (lambda body: requests.post(HL_INFO, json=body, timeout=10).json())
-    p = float((post({"type": "allMids"}) or {}).get("HYPE") or 0)
-    if not p > 0:
-        raise RuntimeError("HYPE price unavailable")
-    return p
+    for i in range(tries):
+        try:
+            p = float((post({"type": "allMids"}) or {}).get("HYPE") or 0)
+            if p > 0:
+                return p
+        except (requests.RequestException, ValueError, TypeError):
+            pass
+        time.sleep(1.5 * (i + 1) if get is None else 0)
+    raise RuntimeError("HYPE price unavailable")
 
 
 class Pipeline:

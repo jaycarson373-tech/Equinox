@@ -1,59 +1,42 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Copy, Check, ExternalLink, Flame, Repeat, Coins, Landmark } from "lucide-react";
-import cfg from "../config/treasury.json";
-import { FundingBanner, SpreadBanner, DeltaTile, EquitiesArt, CommoditiesArt, FxArt } from "./art.js";
-import type { Treasury, WalletView, Claims, History, Burns, PairView } from "../api/_treasury.js";
+// Equinox, the Elysium edition. One page: the hero, the numbers, the horizon, how it works, the desk, the wallets,
+// the burns, the trust model and the questions. Every number on it is read live from /api/elysium (Elysium, Montra,
+// the bot's ledger, Hyperliquid and Lighter), /api/opportunities and /api/history. Nothing is invented: before
+// launch a figure reads "—" with the reason under it.
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import ed from "../config/elysium.json";
+import treasury from "../config/treasury.json";
+import type { ElysiumState } from "../api/_elysium.js";
+import type { History, PairView, Treasury, WalletView } from "../api/_treasury.js";
 const Docs = lazy(() => import("./Docs.js"));
 
-type Opp = {
-  market: string; assetClass: string; hlFundingApr: number; lighterFundingApr: number; fundingGapApr: number;
-  shortVenue: string; longVenue: string; priceGapBps: number; richVenue: string; liquidityUsd: number;
-};
+type Opp = { market: string; assetClass: string; hlFundingApr: number; lighterFundingApr: number; fundingGapApr: number; shortVenue: string; longVenue: string; priceGapBps: number; liquidityUsd: number };
 type Feed = { updatedAt: number; summary: { markets: number; classes: Record<string, number>; topFiveGapApr: number }; opportunities: Opp[] };
+export type Ely = ElysiumState & { desks: Treasury | { error: string } };
 
-const SYMBOL = cfg.token.symbol;
-/** $EQX's mint: empty until launch. The server finds it on chain (the fee wallet's pump.fun coin) and sends it with
- *  the treasury; until that arrives, config's token.mint (empty unless set by hand). */
-const MintContext = createContext<string>(cfg.token.mint);
-const useMint = () => useContext(MintContext);
-const usd = (n: number) => {
+export const SYMBOL = ed.token.symbol;
+export const SPLIT = treasury.profitSplit;
+const X_URL = ed.token.x;
+
+// ---------------------------------------------------------------------- formatting
+export const usd = (n: number, d = 2) => {
   const a = Math.abs(n), s = n < 0 ? "−" : "";
-  return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(2)}`;
+  return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e4 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 };
 const amt = (n: number, d = 2) => n.toLocaleString("en-US", { maximumFractionDigits: d });
-const short = (a: string) => (a.length > 14 ? `${a.slice(0, 5)}…${a.slice(-4)}` : a);
+const compact = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : amt(n, 2));
+const short = (a: string) => (a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 const ago = (t: number) => {
   const s = Math.max(0, Math.round((Date.now() - t) / 1000));
-  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : `${Math.round(s / 86400)}d ago`;
 };
 const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-const VENUE: Record<string, string> = { solana: "Solana", hyperliquid: "Hyperliquid", lighter: "Lighter", drift: "Drift", aster: "Aster" };
-const placeholder = (w: (typeof cfg.wallets)[number]): WalletView => ({ ...(w as WalletView), status: (w as { planned?: boolean }).planned ? "planned" : "not-set-up", valueUsd: 0 });
-
-/** The Equinox wordmark: the O is a day/night disc. */
-export function Wordmark({ light = false }: { light?: boolean }) {
-  return (
-    <span className={`wordmark ${light ? "light" : ""}`}>
-      EQUIN
-      <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-        <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
-        <path d="M10 2 A8 8 0 0 1 10 18 Z" fill="currentColor" />
-      </svg>
-      X
-    </span>
-  );
-}
 
 function usePoll<T>(url: string, ms: number) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      fetch(url)
-        .then((r) => r.json())
-        .then((j) => alive && (j.error ? setErr(j.error) : (setData(j), setErr(""))))
-        .catch(() => alive && setErr("Live data is unavailable right now."));
+    const load = () => fetch(url).then((r) => r.json()).then((j) => alive && (j.error ? setErr(j.error) : (setData(j), setErr("")))).catch(() => alive && setErr("Live data is unavailable right now."));
     load();
     const t = setInterval(load, ms);
     return () => { alive = false; clearInterval(t); };
@@ -61,30 +44,22 @@ function usePoll<T>(url: string, ms: number) {
   return { data, err };
 }
 
-const X_URL = cfg.token.x;
-const NAV: [string, string][] = [["How it works", "#how"], ["Wallets", "#wallets"], ["Live spreads", "#live"], ["Docs", "#/docs"]];
-const XMark = () => <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>;
-
-/** Wordmark, page links, X and the buy button. `light` on the dark hero, dark on the light docs page. */
-function TopNav({ light }: { light: boolean }) {
-  const MINT = useMint();
-  return (
-    <header className={`hero-top ${light ? "" : "plain"}`}>
-      <a href="#/" aria-label="Equinox home"><Wordmark light={light} /></a>
-      <nav className="topnav" aria-label="Sections">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}</nav>
-      <div className="top-right">
-        {X_URL && <a className={`xbtn ${light ? "" : "dark"}`} href={X_URL} target="_blank" rel="noreferrer" aria-label="Equinox on X"><XMark /></a>}
-        {MINT ? <a className={`btn ${light ? "white" : "dark"}`} href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">BUY ${SYMBOL}</a> : <span className={`btn ${light ? "white" : "dark"}`} aria-disabled="true">${SYMBOL} · SOON</span>}
-      </div>
-    </header>
-  );
+/** Adds `.in` to every `.reveal` once it scrolls into view. Re-scans when the page or its data changes. */
+function useReveal(deps: unknown[]) {
+  useEffect(() => {
+    const els = [...document.querySelectorAll<HTMLElement>(".reveal:not(.in)")];
+    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) { els.forEach((e) => e.classList.add("in")); return; }
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -6% 0px", threshold: 0.05 });
+    els.forEach((e) => io.observe(e));
+    return () => io.disconnect();
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** "#/docs?s=…" is the docs page; anything else is the home page, where a plain "#id" scrolls to that section. */
+/** "#/docs?s=…" is the docs page; anything else is home, where "#id" scrolls to a section. */
 function useRoute() {
   const read = () => {
     const h = location.hash;
-    if (h.startsWith("#/docs")) return { page: "docs" as const, section: new URLSearchParams(h.split("?")[1] ?? "").get("s"), anchor: null };
+    if (h.startsWith("#/docs")) return { page: "docs" as const, section: new URLSearchParams(h.split("?")[1] ?? "").get("s"), anchor: null as string | null };
     return { page: "home" as const, section: null, anchor: h && !h.startsWith("#/") ? h.slice(1) : null };
   };
   const [r, set] = useState(read);
@@ -97,185 +72,158 @@ function useRoute() {
   return r;
 }
 
-function Pill({ children }: { children: React.ReactNode }) {
-  return <span className="pill">{children}</span>;
+// ---------------------------------------------------------------------- marks
+/** The disc: day on the left, night on the right, the horizon through the middle. */
+export function Disc({ size = 18 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true" className="disc">
+      <circle cx="10" cy="10" r="8.6" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M10 1.4 A8.6 8.6 0 0 1 10 18.6 Z" fill="currentColor" />
+    </svg>
+  );
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+function Wordmark() {
+  return <span className="wordmark"><Disc /> Equinox</span>;
+}
+
+const NAV: [string, string][] = [["How it works", "#how"], ["Desk", "#desk"], ["Wallets", "#wallets"], ["Burns", "#burns"], ["Docs", "#/docs"]];
+
+function TopNav({ ely, solid }: { ely: Ely | null; solid: boolean }) {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(scrollY > 40);
+    on();
+    addEventListener("scroll", on, { passive: true });
+    return () => removeEventListener("scroll", on);
+  }, []);
+  const buy = ely?.token.montraUrl;
+  return (
+    <header className={`nav ${solid || scrolled ? "solid" : ""}`}>
+      <a href="#/" className="nav-home" aria-label="Equinox home"><Wordmark /></a>
+      <nav aria-label="Sections">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}</nav>
+      {buy ? <a className="nav-cta" href={buy} target="_blank" rel="noreferrer">Buy ${SYMBOL}</a> : <span className="nav-cta quiet">${SYMBOL} · Montra soon</span>}
+    </header>
+  );
+}
+
+function Copy({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return (
-    <button className="copy" aria-label={`Copy ${label}`} onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); })}>
-      {done ? <Check size={13} /> : <Copy size={13} />}
+    <button className="copy" aria-label={`Copy ${label}`} onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1400); })}>
+      {done ? "Copied" : "Copy"}
     </button>
   );
 }
 
-function CaBar() {
-  const MINT = useMint();
-  return (
-    <div className="ca-bar">
-      <span className="caps">CA</span>
-      {MINT ? (
-        <>
-          <code>{MINT}</code>
-          <CopyButton text={MINT} label="contract address" />
-        </>
-      ) : (
-        <code className="muted">{`$${SYMBOL} launches on Solana soon`}</code>
-      )}
-    </div>
-  );
-}
+const Ext = ({ href, children, label }: { href: string; children: ReactNode; label?: string }) => <a className="ext" href={href} target="_blank" rel="noreferrer" aria-label={label}>{children}<span aria-hidden="true"> ↗</span></a>;
+export const Eyebrow = ({ children }: { children: ReactNode }) => <span className="eyebrow">{children}</span>;
 
-function Board({ feed, err, limit }: { feed: Feed | null; err: string; limit?: number }) {
-  const [all, setAll] = useState(false);
-  const rows = useMemo(() => {
-    const list = feed?.opportunities ?? [];
-    const filtered = all ? list : list.filter((o) => o.liquidityUsd >= 250_000);
-    return limit ? filtered.slice(0, limit) : filtered;
-  }, [feed, all, limit]);
+// ---------------------------------------------------------------------- sections
+function Hero() {
   return (
-    <div className="board">
-      <div className="board-head">
-        <span className="dot" /> Live from Hyperliquid and Lighter
-        <label className="toggle">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Include thin markets
-        </label>
+    <section className="hero" aria-label="Equinox">
+      <picture>
+        <source media="(max-width: 900px)" srcSet="/photos/horizon-1200.jpg" />
+        <img src="/photos/horizon-2400.jpg" alt="The sun on the horizon over a calm sea at dusk" className="hero-img" fetchPriority="high" />
+      </picture>
+      <div className="hero-shade" aria-hidden="true" />
+      <div className="hero-copy">
+        <Eyebrow>${SYMBOL} · Montra on Elysium</Eyebrow>
+        <h1>Every trade funds the desk.</h1>
+        <p>${SYMBOL}'s creator fees fund a market-neutral desk on Hyperliquid and Lighter, and {SPLIT.buybackBurnPct}% of its profit buys ${SYMBOL} on Elysium and burns it.</p>
       </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Market</th><th>Class</th><th className="num">Funding gap / yr</th><th>Short on</th><th>Long on</th><th className="num">Price gap</th><th className="num">Depth</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!feed && (
-              <tr><td colSpan={7} className="muted">{err || "Reading funding rates…"}</td></tr>
-            )}
-            {rows.map((o) => (
-              <tr key={o.market}>
-                <td><b>{o.market}</b></td>
-                <td className="muted">{o.assetClass}</td>
-                <td className="num gap">{o.fundingGapApr.toFixed(1)}%</td>
-                <td><span className="venue">{o.shortVenue}</span></td>
-                <td><span className="venue">{o.longVenue}</span></td>
-                <td className="num">{o.priceGapBps.toFixed(1)} bp</td>
-                <td className="num muted">{usd(o.liquidityUsd)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {feed && <p className="fine">Gross gaps before trading costs. Depth is the smaller of the two venues' open interest.</p>}
-    </div>
+      <a className="hero-cue" href="#numbers" aria-label="Scroll to the numbers"><span /></a>
+      <small className="credit">Photo: BehindTheTmuna, Unsplash</small>
+    </section>
   );
 }
 
-function statusChip(w: WalletView) {
-  if (w.status === "live") return <span className="chip live"><i /> LIVE</span>;
-  if (w.status === "planned") return <span className="chip planned">COMING</span>;
-  if (w.status === "error") return <span className="chip error" title={w.error}>CAN'T READ</span>;
-  return <span className="chip setting">SETTING UP</span>;
-}
-
-/** True when a funding total reaches back less than the full 12 months. */
-const partial = (since: number) => Date.now() - since < 360 * 86_400_000;
-
-function WalletCard({ w }: { w: WalletView }) {
-  const isDesk = w.role === "strategy";
-  const Icon = w.role === "fees" ? Coins : w.role === "buyback" ? Flame : Landmark;
-  const pnl = (w.equityUsd ?? 0) - (w.depositedUsd ?? 0);
-  const MINT = useMint();
+function Figures({ ely, feed }: { ely: Ely | null; feed: Feed | null }) {
+  const desks = ely && !("error" in ely.desks) ? ely.desks : null;
+  const live = !!desks && desks.desks.live > 0;
+  const cells: [string, string, string][] = [
+    ["Creator fees collected", ely?.vault ? amt(ely.vault.claimed, 2) : "—", ely?.vault ? `HYPE in the fee vault${ely.hypeUsd ? ` · ${usd(ely.vault.claimed * ely.hypeUsd, 0)}` : ""}` : "starts at launch on Montra"],
+    ["Desk equity", live ? usd(desks!.desks.equityUsd) : "—", live ? `${desks!.desks.live} desks live` : "funded from the first fees"],
+    ["Desk P&L", live && desks!.desks.depositedUsd ? usd(desks!.desks.pnlUsd) : "—", live ? `on ${usd(desks!.desks.depositedUsd, 0)} funded` : "after the first trades"],
+    [`$${SYMBOL} burned`, ely?.engine && ely.launched ? compact(ely.engine.burned) : "—", ely?.launched && ely.token.burnedPct != null ? `${ely.token.burnedPct.toFixed(3)}% of supply at 0x…dEaD` : "with the first profit"],
+    ["Best funding gaps", feed ? `${feed.summary.topFiveGapApr.toFixed(1)}%` : "…", "a year, top five liquid pairs, live"],
+  ];
   return (
-    <article className={`wcard ${w.status}`}>
-      <header>
-        <span className="wicon"><Icon size={16} /></span>
-        <div className="wtitle">
-          <b>{w.label}</b>
-          <span className="muted">{VENUE[w.chain] ?? w.chain}{isDesk ? " desk" : ""}</span>
-        </div>
-        {statusChip(w)}
-      </header>
-      {w.status === "live" ? (
-        isDesk ? (
-          <>
-            <div className="wbig">{usd(w.equityUsd ?? 0)}<small>equity</small></div>
-            <dl className="wkv">
-              <div><dt>Funded with</dt><dd>{w.depositedUsd ? usd(w.depositedUsd) : "—"}</dd></div>
-              <div><dt>P&amp;L</dt><dd className={pnl >= 0 ? "up" : "down"}>{w.depositedUsd ? usd(pnl) : "—"}</dd></div>
-              <div><dt>{w.fundingScope === "open-legs" ? "Funding, open legs" : w.fundingSinceMs && partial(w.fundingSinceMs) ? `Funding since ${day(w.fundingSinceMs)}` : "Funding, 12 mo"}</dt><dd>{w.fundingUsd != null ? usd(w.fundingUsd) : "—"}</dd></div>
-              <div><dt>Open legs</dt><dd>{w.positions?.length ?? 0}</dd></div>
-            </dl>
-            {!!w.positions?.length && (
-              <ul className="legs">
-                {w.positions.map((p) => (
-                  <li key={p.market + p.side}><span className={`side ${p.side}`}>{p.side.toUpperCase()}</span> {p.market.replace(/^xyz:/, "")} <span className="muted">{usd(p.sizeUsd)}</span></li>
-                ))}
-              </ul>
-            )}
-          </>
-        ) : (
-          <>
-            <div className="wbig">{amt(w.sol ?? 0, 3)}<small>SOL</small></div>
-            <dl className="wkv">
-              <div><dt>Value</dt><dd>{usd(w.valueUsd)}</dd></div>
-              <div><dt>USDC</dt><dd>{amt(w.usdc ?? 0)}</dd></div>
-              {MINT && <div><dt>${SYMBOL}</dt><dd>{amt(w.tokens ?? 0, 0)}</dd></div>}
-            </dl>
-          </>
-        )
-      ) : (
-        <p className="wempty">{w.status === "error" ? (w.issue ?? `Address set, but it can't be read right now: ${w.error}`) : w.note}</p>
-      )}
-      <footer>
-        {w.address ? (
-          <>
-            <code>{short(w.address)}</code>
-            <CopyButton text={w.address} label={`${w.label} address`} />
-            {w.explorer && <a className="ext" href={w.explorer} target="_blank" rel="noreferrer" aria-label={`${w.label} on an explorer`}><ExternalLink size={13} /></a>}
-          </>
-        ) : (
-          <code className="muted">Address added when it's set up</code>
-        )}
-      </footer>
-    </article>
-  );
-}
-
-/** Every open pair: both legs, the funding they've earned and how far the nearer leg is from liquidation. */
-function Pairs({ pairs }: { pairs: PairView[] }) {
-  const leg = (p: PairView, side: "long" | "short") => p.legs.find((l) => l.side === side);
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead><tr><th>Market</th><th>Short</th><th>Long</th><th className="num">Size</th><th className="num">Funding earned</th><th className="num">To liquidation</th></tr></thead>
-        <tbody>
-          {!pairs.length && <tr><td colSpan={6} className="muted">No open pairs right now.</td></tr>}
-          {pairs.map((p) => (
-            <tr key={p.market}>
-              <td><b>{p.market}</b>{!p.hedged && <span className="side short"> UNHEDGED</span>}</td>
-              {(["short", "long"] as const).map((side) => {
-                const l = leg(p, side);
-                return <td key={side}>{l ? <><span className="venue">{l.venue}</span> <span className="muted">{usd(l.sizeUsd)}</span></> : "—"}</td>;
-              })}
-              <td className="num">{usd(p.sizeUsd)}</td>
-              <td className={`num ${p.fundingUsd >= 0 ? "gap" : ""}`}>{usd(p.fundingUsd)}</td>
-              <td className="num">{p.liqDistancePct != null ? `${p.liqDistancePct.toFixed(1)}%` : "—"}</td>
-            </tr>
+    <section className="figures" id="numbers" aria-live="polite">
+      <div className="wrap">
+        <div className="fig-grid">
+          {cells.map(([k, v, s], i) => (
+            <div className="fig reveal" style={{ transitionDelay: `${i * 60}ms` }} key={k}>
+              <span className="fig-k">{k}</span>
+              <b className="fig-v">{v}</b>
+              <span className="fig-s">{s}</span>
+            </div>
           ))}
-        </tbody>
-      </table>
-    </div>
+        </div>
+        <p className="fine center">Read live from Elysium, Montra, Hyperliquid and Lighter{ely ? ` · updated ${ago(ely.updatedAt)}` : ""}.</p>
+      </div>
+    </section>
   );
 }
 
-/** Desk P&L over time, one line, with a crosshair readout. */
+/** The giant wordmark on a split horizon: ink on the day half, paper on the night half. */
+function Horizon() {
+  return (
+    <section className="horizon" aria-label="Level, like the horizon">
+      <div className="horizon-word" aria-hidden="true">
+        <span className="hw day">Equinox</span>
+        <span className="hw night">Equinox</span>
+      </div>
+      <p className="horizon-line reveal">Long on one venue, short on the other. <em>Level, like the horizon.</em></p>
+    </section>
+  );
+}
+
+const STEPS: [string, string, string][] = [
+  ["01", "Trade", `Every $${SYMBOL} trade on Montra pays a creator fee in HYPE. It goes to the fee vault, locked in as the only recipient at launch.`],
+  ["02", "Release", "The operator releases fees from the vault to one bridge wallet, under a per-run cap and a cooldown the contract enforces."],
+  ["03", "Bridge", "Relay carries them off Elysium: USDC on Hyperliquid for Desk A, USDC on Arbitrum into Lighter for Desk B."],
+  ["04", "Earn", "The desk shorts the venue paying more funding and longs the other, same size. Price moves cancel. The gap pays."],
+  ["05", "Return", `${SPLIT.buybackBurnPct}% of profit rides Relay back to Elysium as HYPE, into the burn engine. ${SPLIT.compoundPct}% stays on the desk.`],
+  ["06", "Burn", `The engine buys $${SYMBOL} in its Montra pool and sends it to 0x…dEaD. It has no way to send HYPE anywhere else.`],
+];
+
+function How() {
+  return (
+    <section className="how" id="how">
+      <div className="wrap">
+        <header className="sec-head reveal">
+          <Eyebrow>How it works</Eyebrow>
+          <h2>Follow the fees.</h2>
+        </header>
+        <div className="how-grid">
+          <figure className="photo day reveal">
+            <img src="/photos/day.jpg" alt="The sun half below the sea horizon under an orange sky" loading="lazy" />
+            <figcaption><b>By day,</b> fees go to work.<small>Photo: Samuel Yongbo Kwon, Unsplash</small></figcaption>
+          </figure>
+          <ol className="steps">
+            {STEPS.map(([n, h, p], i) => (
+              <li className="reveal" style={{ transitionDelay: `${i * 50}ms` }} key={n}><span className="n">{n}</span><div><b>{h}</b><p>{p}</p></div></li>
+            ))}
+          </ol>
+          <figure className="photo night reveal">
+            <img src="/photos/night.jpg" alt="A full moon over a dark sea" loading="lazy" />
+            <figcaption><b>By night,</b> profit burns ${SYMBOL}.<small>Photo: Patrick Schöpflin, Unsplash</small></figcaption>
+          </figure>
+        </div>
+        <a className="text-link reveal" href="#/docs?s=flow">The full walkthrough →</a>
+      </div>
+    </section>
+  );
+}
+
+/** Desk P&L over time: one line, a hairline at zero, a readout that follows the pointer. */
 function PnlChart({ h }: { h: History | null }) {
   const [hover, setHover] = useState<number | null>(null);
   const pts = h?.points ?? [];
-  if (pts.length < 2) return <div className="spark-empty">{h ? "No P&L history yet." : "Reading P&L history…"}</div>;
-  const W = 600, H = 110, pad = 6;
+  if (pts.length < 2) return <div className="empty">{h ? "The P&L line starts with the desks' first trades." : "Reading P&L history…"}</div>;
+  const W = 800, H = 200, pad = 8;
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
   const vals = pts.map((p) => p.pnlUsd);
   const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
@@ -291,277 +239,301 @@ function PnlChart({ h }: { h: History | null }) {
     setHover(best);
   };
   return (
-    <div className="pnl-chart">
-      <div className="pnl-read"><b className={cur.pnlUsd >= 0 ? "up" : "down"}>{usd(cur.pnlUsd)}</b> <span className="muted">{day(cur.t)}</span></div>
-      <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Desk P&L, ${day(t0)} to ${day(t1)}: ${usd(vals[vals.length - 1])}`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-        <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} stroke="var(--line-strong)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-        <path d={line} fill="none" stroke="var(--teal)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-        {hover != null && <line x1={x(cur.t)} x2={x(cur.t)} y1={pad} y2={H - pad} stroke="var(--muted)" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+    <div className="pnl">
+      <div className="pnl-read"><b>{usd(cur.pnlUsd)}</b><span>{day(cur.t)}</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`Desk P&L from ${day(t0)} to ${day(t1)}: ${usd(vals[vals.length - 1])}`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+        <line x1={pad} x2={W - pad} y1={y(0)} y2={y(0)} className="zero" vectorEffect="non-scaling-stroke" />
+        <path d={line} className="line" vectorEffect="non-scaling-stroke" />
+        {hover != null && <line x1={x(cur.t)} x2={x(cur.t)} y1={pad} y2={H - pad} className="cross" vectorEffect="non-scaling-stroke" />}
       </svg>
-      <p className="fine">From {h!.sources.join(" and ")}: trading and funding P&amp;L, transfers left out.</p>
+      <p className="fine">From {h!.sources.join(" and ")}: trading and funding P&amp;L, deposits left out.</p>
     </div>
   );
 }
 
-/** Each burn of $EQX by the buyback wallet, newest first, linked to Solscan. */
-function BurnList({ b }: { b: Burns | null }) {
-  if (!b) return <div className="spark-empty">Reading burns…</div>;
-  if (!b.tracking) return <div className="spark-empty">Starts with the first buyback.</div>;
-  if (!b.burns.length) return <div className="spark-empty">No burns yet.</div>;
+function Spreads({ feed, err }: { feed: Feed | null; err: string }) {
+  const rows = useMemo(() => (feed?.opportunities ?? []).filter((o) => o.liquidityUsd >= 250_000).slice(0, 8), [feed]);
   return (
-    <ul className="burns">
-      {b.burns.map((x) => (
-        <li key={x.signature}>
-          <span className="muted">{day(x.t)}</span>
-          <b>{amt(x.tokens, 0)} ${SYMBOL}</b>
-          <a className="ext" href={x.url} target="_blank" rel="noreferrer" aria-label={`Burn on ${day(x.t)} on Solscan`}><ExternalLink size={13} /></a>
-        </li>
-      ))}
-      {!b.complete && <li className="fine">Older burns are on Solscan.</li>}
-    </ul>
+    <div className="table-wrap">
+      <table className="tbl">
+        <thead><tr><th>Market</th><th className="num">Gap / yr</th><th>Short</th><th>Long</th><th className="num hide-s">Price gap</th><th className="num hide-s">Depth</th></tr></thead>
+        <tbody>
+          {!feed && <tr><td colSpan={6} className="muted">{err || "Reading funding on Hyperliquid and Lighter…"}</td></tr>}
+          {feed && !rows.length && <tr><td colSpan={6} className="muted">No liquid gaps right now.</td></tr>}
+          {rows.map((o) => (
+            <tr key={o.market}>
+              <td><b>{o.market}</b></td>
+              <td className="num strong">{o.fundingGapApr.toFixed(1)}%</td>
+              <td>{o.shortVenue}</td>
+              <td>{o.longVenue}</td>
+              <td className="num hide-s">{o.priceGapBps.toFixed(1)} bp</td>
+              <td className="num hide-s muted">{usd(o.liquidityUsd, 0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function Home({ feed, ferr, t, terr, cl, hist, burns }: { feed: Feed | null; ferr: string; t: Treasury | null; terr: string; cl: Claims | null; hist: History | null; burns: Burns | null }) {
-  const split = cfg.profitSplit;
-  const MINT = useMint();
-  const all = t ? t.wallets : cfg.wallets.map(placeholder);
-  const desks = all.filter((w) => w.role === "strategy");
-  const treasuryWallets = all.filter((w) => w.role !== "strategy");
-  const c = feed?.summary.classes;
+function Pairs({ pairs }: { pairs: PairView[] }) {
+  if (!pairs.length) return <div className="empty">No open pairs right now. The desk opens one when a gap clears its rules.</div>;
   return (
-    <>
-      <section className="hero-wrap">
-        <div className="hero">
-          <div className="columns" aria-hidden="true">
-            {[62, 48, 74, 40, 58, 82, 36, 66, 50, 78, 44, 70, 56, 64].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}
-          </div>
-          <TopNav light />
-          <div className="hero-body">
-            <div className="hero-copy">
-              <div className="products">
-                <span className="product on"><Wordmark light /> <em>|</em> <b>${SYMBOL}</b> × <small>PUMP.FUN · SOLANA</small></span>
-                <span className="product"><b>DESK</b> × <small>HYPERLIQUID · LIGHTER</small></span>
-              </div>
-              <h1>Every trade<br />funds the desk.</h1>
-              <p className="lede">${SYMBOL}'s creator fees fund a market-neutral desk on Hyperliquid and Lighter. {cfg.profitSplit.buybackBurnPct}% of its profit buys and burns ${SYMBOL}. {cfg.profitSplit.compoundPct}% stays on the desk.</p>
-              <div className="hero-ctas">
-                <a className="btn white arrow" href="#wallets">VIEW THE WALLETS <span className="circle"><ArrowRight size={14} /></span></a>
-                <a className="btn glass" href="#/docs">HOW IT WORKS</a>
-              </div>
-              <CaBar />
-            </div>
-            <div className="stat-cards">
-              <div className="stat a">
-                <span className="big">{cl ? amt(cl.sol, 2) : "0"}<small> SOL</small></span>
-                <span className="label">FEES CLAIMED{cl ? ` · ${usd(cl.usd)}` : ""}</span>
-              </div>
-              <div className="stat b">
-                <span className="big">{t?.token.burnedPct != null ? `${t.token.burnedPct.toFixed(2)}%` : "0%"}</span>
-                <span className="label">OF SUPPLY BURNED</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+    <div className="table-wrap">
+      <table className="tbl">
+        <thead><tr><th>Market</th><th>Short</th><th>Long</th><th className="num">Size</th><th className="num">Funding earned</th><th className="num hide-s">To liquidation</th></tr></thead>
+        <tbody>{pairs.map((p) => {
+          const leg = (s: "long" | "short") => p.legs.find((l) => l.side === s);
+          return (
+            <tr key={p.market}>
+              <td><b>{p.market}</b>{!p.hedged && <span className="warn"> unhedged</span>}</td>
+              <td>{leg("short")?.venue ?? "—"}</td><td>{leg("long")?.venue ?? "—"}</td>
+              <td className="num">{usd(p.sizeUsd, 0)}</td><td className="num">{usd(p.fundingUsd)}</td>
+              <td className="num hide-s">{p.liqDistancePct != null ? `${p.liqDistancePct.toFixed(1)}%` : "—"}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </div>
+  );
+}
 
-      <section className="sec">
-        <div className="tstats" aria-live="polite">
-          {[
-            ["Total fees claimed", cl ? `${amt(cl.sol, 3)} SOL` : "…", cl ? (cl.tracking ? `${usd(cl.usd)}${cl.complete ? "" : " · recent history"}` : "starts when the fee wallet is set") : "reading the fee wallet"],
-            ["Desk equity", t ? usd(t.desks.equityUsd) : "—", t ? `${t.desks.live} of ${desks.length} desks live` : ""],
-            ["Desk P&L", t && t.desks.depositedUsd ? usd(t.desks.pnlUsd) : "—", t ? `on ${usd(t.desks.depositedUsd)} funded` : ""],
-            ["Funding collected", t && t.desks.live ? usd(t.desks.fundingUsd) : "—", "Hyperliquid 12 months, Lighter open legs"],
-            [`$${SYMBOL} burned`, t?.token.burned != null ? amt(t.token.burned, 0) : "—", t?.token.burnedPct != null ? `${t.token.burnedPct.toFixed(3)}% of supply` : "starts with the first buyback"],
-            ["Profit split", `${split.buybackBurnPct} / ${split.compoundPct}`, "burn / compound"],
-          ].map(([k, v, s]) => (
-            <div key={k}><span className="caps left">{k}</span><b>{v}</b><small className="muted">{s}</small></div>
-          ))}
-        </div>
-        {terr && <p className="fine center-text">{terr}</p>}
-        {t && <p className="fine center-text">Read live from Solana, Hyperliquid and Lighter · updated {ago(t.updatedAt)}{t.bot?.mode === "live" && t.bot.lastStepAt ? ` · desk bot last ran ${ago(t.bot.lastStepAt)}` : ""}</p>}
-      </section>
-
-      <section className="sec center" id="how">
-        <Pill>WHERE THE MONEY GOES</Pill>
-        <h2 className="fade">Follow the fees.</h2>
-        <div className="flowline">
-          {[
-            [<Coins key="a" size={18} />, "Creator fee", `pump.fun pays it on every $${SYMBOL} trade, in SOL.`],
-            [<Landmark key="b" size={18} />, "Fee wallet", "Claims the fees. Sends SOL to Hyperliquid and USDC to Lighter."],
-            [<Repeat key="c" size={18} />, "The desks", "Short where funding is high. Long where it's low. Same size."],
-            [<Flame key="d" size={18} />, `${split.buybackBurnPct}% burned`, `Profit buys $${SYMBOL} on the open market. Then it's burned.`],
-            [<ArrowRight key="e" size={18} />, `${split.compoundPct}% compounds`, "The rest stays on the desks and trades next time."],
-          ].map(([icon, h, p], i) => (
-            <div className="fstep" key={i}>
-              <span className="fnum">{icon}</span>
-              <b>{h}</b>
-              <p className="muted">{p}</p>
-            </div>
-          ))}
-        </div>
-        <a className="text-link" href="#/docs?s=flow">Read how it works →</a>
-      </section>
-
-      <section className="sec" id="wallets">
-        <div className="split-head">
-          <div>
-            <Pill>THE WALLETS</Pill>
-            <h2 className="fade">See every<br />wallet.</h2>
+function Desk({ ely, feed, ferr, hist }: { ely: Ely | null; feed: Feed | null; ferr: string; hist: History | null }) {
+  const desks = ely && !("error" in ely.desks) ? ely.desks : null;
+  return (
+    <section className="desk dark" id="desk">
+      <div className="wrap">
+        <header className="sec-head split reveal">
+          <div><Eyebrow>The desk</Eyebrow><h2>The desk, live.</h2></div>
+          <p>One market, two venues, opposite sides. The desk earns the funding gap between Hyperliquid and Lighter, whichever way price goes.</p>
+        </header>
+        <div className="desk-grid">
+          <div className="panel reveal">
+            <h3>Funding spreads now</h3>
+            <Spreads feed={feed} err={ferr} />
+            <p className="fine">Gross yearly gaps before costs · depth is the smaller venue's open interest{feed ? ` · ${ago(feed.updatedAt)}` : ""}.</p>
           </div>
-          <div className="right-col">
-            <p className="muted">Every Equinox wallet, read live. Each address appears as its wallet goes live.</p>
-            <span className="live-pill"><i /> LIVE <em>|</em> UPDATES {t ? ago(t.updatedAt).toUpperCase() : "…"}</span>
-          </div>
-        </div>
-        <h3 className="wgroup">Treasury on Solana</h3>
-        <div className="wgrid">{treasuryWallets.map((w) => <WalletCard key={w.id} w={w} />)}</div>
-        <h3 className="wgroup">Trading desks</h3>
-        <div className="wgrid">{desks.map((w) => <WalletCard key={w.id} w={w} />)}</div>
-        {!!t?.desks.live && (
-          <>
-            <h3 className="wgroup">Open pairs</h3>
-            <Pairs pairs={t.pairs} />
-            <h3 className="wgroup">Desk P&amp;L</h3>
+          <div className="panel reveal">
+            <h3>Desk P&amp;L</h3>
             <PnlChart h={hist} />
+          </div>
+        </div>
+        {desks && desks.desks.live > 0 && (
+          <div className="panel reveal">
+            <h3>Open pairs</h3>
+            <Pairs pairs={desks.pairs} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+type Row = { key: string; label: string; where: string; address: string; value: string; url?: string; note: string };
+
+function deskRows(desks: Treasury | null): Row[] {
+  const venue: Record<string, string> = { hyperliquid: "Hyperliquid", lighter: "Lighter", drift: "Drift", aster: "Aster" };
+  const list: WalletView[] = desks ? desks.wallets : (treasury.wallets.filter((w) => w.role === "strategy") as unknown as WalletView[]);
+  return list.map((w) => ({
+    key: w.id, label: w.label, where: venue[w.chain] ?? w.chain, address: w.address || "",
+    value: w.status === "live" ? usd(w.equityUsd ?? 0) : w.planned ? "Next" : w.status === "error" ? "Can't read" : "—",
+    url: w.explorer,
+    note: w.planned ? `${venue[w.chain] ?? w.chain}. Next, once the first two desks are live.` : w.address ? `${w.positions?.length ?? 0} open legs` : w.chain === "hyperliquid" ? "Hyperliquid. Fees arrive as USDC through Relay." : "Lighter. Fees arrive as USDC from Arbitrum through Relay.",
+  }));
+}
+
+function Wallets({ ely }: { ely: Ely | null }) {
+  const desks = ely && !("error" in ely.desks) ? ely.desks : null;
+  const chainRows: Row[] = ely?.deployed
+    ? ely.wallets.map((w) => ({ key: w.id, label: w.label, where: "Elysium", address: w.address, value: w.hype != null ? `${amt(w.hype, 3)} HYPE` : "—", url: w.url, note: w.note }))
+    : [
+      { key: "vault", label: "Fee vault", where: "Elysium", address: "", value: "—", note: "Montra pays the creator fee here. Deploys before launch." },
+      { key: "engine", label: "Burn engine", where: "Elysium", address: "", value: "—", note: `Buys $${SYMBOL} and sends it to 0x…dEaD. Deploys with the vault.` },
+      { key: "bridge", label: "Bridge wallet", where: "Elysium", address: "", value: "—", note: "Sends released fees through Relay. Named in the vault." },
+    ];
+  const rows = [...chainRows, ...deskRows(desks)];
+  return (
+    <section className="wallets" id="wallets">
+      <div className="wrap">
+        <header className="sec-head split reveal">
+          <div><Eyebrow>Every wallet</Eyebrow><h2>See every wallet.</h2></div>
+          <p>The contracts on Elysium, the operator's wallets and both desks. Each address goes up the moment it exists, with its live balance.</p>
+        </header>
+        <div className="rows">
+          {rows.map((r) => (
+            <div className="row reveal" key={r.key}>
+              <div className="row-a"><b>{r.label}</b><span>{r.where}</span></div>
+              <div className="row-b">{r.address ? <><code>{short(r.address)}</code><Copy text={r.address} label={`${r.label} address`} />{r.url && <Ext href={r.url} label={`${r.label} on an explorer`}>Explorer</Ext>}</> : <code className="muted">{r.where === "Elysium" ? "Not deployed yet" : r.value === "Next" ? "Not opened yet" : "Address appears when funded"}</code>}</div>
+              <div className="row-c">{r.value}</div>
+              <p className="row-note">{r.note}</p>
+            </div>
+          ))}
+        </div>
+        {!!ely?.issues.length && <p className="fine warn-text">{ely.issues.join(" · ")}</p>}
+      </div>
+    </section>
+  );
+}
+
+const STEP_LABEL: Record<string, string> = { claim: "Claimed", release: "Released", bridge: "Bridged", credit: "Credited", return: "Returned", "burn-fund": "Burn funded", burn: "Burned", authorize: "Authorized" };
+
+function Burns({ ely }: { ely: Ely | null }) {
+  const steps = (ely?.pipeline?.steps ?? []).filter((s) => ["bridge", "credit", "return", "burn-fund"].includes(s.step)).slice(0, 8);
+  return (
+    <section className="burns" id="burns">
+      <div className="wrap">
+        <header className="sec-head split reveal">
+          <div><Eyebrow>Burns on Elysium</Eyebrow><h2>Every burn, on chain.</h2></div>
+          <p>Each burn is one transaction from the burn engine: HYPE in, ${SYMBOL} bought on Montra, sent to the dead address. Each one links to the explorer.</p>
+        </header>
+        <div className="burn-total reveal">
+          <div><span>Burned so far</span><b>{ely?.engine ? compact(ely.engine.burned) : "—"}</b><small>${SYMBOL}</small></div>
+          <div><span>Spent on burns</span><b>{ely?.engine ? amt(ely.engine.spent, 2) : "—"}</b><small>{ely?.engine && ely.hypeUsd ? `HYPE · ${usd(ely.engine.spent * ely.hypeUsd, 0)}` : "HYPE"}</small></div>
+          <div><span>Waiting to burn</span><b>{ely?.engine ? amt(ely.engine.balance, 2) : "—"}</b><small>HYPE in the engine</small></div>
+        </div>
+        <div className="table-wrap reveal">
+          <table className="tbl">
+            <thead><tr><th>When</th><th className="num">HYPE in</th><th className="num">${SYMBOL} burned</th><th>Transaction</th></tr></thead>
+            <tbody>
+              {!ely && <tr><td colSpan={4} className="muted">Reading Elysium…</td></tr>}
+              {ely && !ely.burns.length && <tr><td colSpan={4} className="muted">The first burn appears here, with its Elysium transaction.</td></tr>}
+              {ely?.burns.slice(0, 12).map((b) => (
+                <tr key={b.tx}><td>{b.t ? day(b.t) : `block ${b.block}`}</td><td className="num">{amt(b.hypeIn, 3)}</td><td className="num strong">{compact(b.tokens)}</td><td><Ext href={b.url}>{short(b.tx)}</Ext></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!!steps.length && (
+          <>
+            <h3 className="sub reveal">Bridges and returns</h3>
+            <div className="table-wrap reveal">
+              <table className="tbl">
+                <thead><tr><th>When</th><th>Step</th><th className="hide-s">Leg</th><th className="num">Amount</th><th>Links</th></tr></thead>
+                <tbody>{steps.map((s, i) => (
+                  <tr key={i}>
+                    <td>{day(s.t)}</td><td>{STEP_LABEL[s.step] ?? s.step}{s.state === "submitted" ? " · in flight" : s.state === "failed" ? " · failed" : ""}</td>
+                    <td className="hide-s">{s.leg === "hyperliquid" ? "Hyperliquid" : s.leg === "arbitrum" ? "Lighter" : "—"}</td>
+                    <td className="num">{s.asset === "HYPE" && s.amount ? `${amt(Number(BigInt(s.amount) / 10n ** 12n) / 1e6, 3)} HYPE` : s.asset === "USDC" && typeof s.detail.usd === "number" ? usd(s.detail.usd as number) : "—"}</td>
+                    <td className="links">{s.url && <Ext href={s.url}>Tx</Ext>}{s.relayUrl && <Ext href={s.relayUrl}>Relay</Ext>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
           </>
         )}
-        <h3 className="wgroup">Burns</h3>
-        <BurnList b={burns} />
-      </section>
+      </div>
+    </section>
+  );
+}
 
-      <section className="sec" id="engines">
-        <div className="split-head">
-          <div>
-            <Pill>INSIDE THE DESK</Pill>
-            <h2 className="fade">Inside<br />the desk.</h2>
+function Trust() {
+  return (
+    <section className="trust dark" id="trust">
+      <img className="trust-bg" src="/photos/bluehour.jpg" alt="" loading="lazy" aria-hidden="true" />
+      <div className="wrap">
+        <header className="sec-head reveal">
+          <Eyebrow>Trust</Eyebrow>
+          <h2>What the chain enforces, and what it can't.</h2>
+        </header>
+        <div className="trust-grid">
+          <div className="reveal">
+            <h3>On Elysium, enforced by code</h3>
+            <ul>
+              <li>The fee vault is ${SYMBOL}'s only creator-fee recipient. Montra's hook lets only the recipient move that slot, and the vault has no function that does.</li>
+              <li>Fees leave the vault only to the named bridge wallet, one capped release per cooldown.</li>
+              <li>If the operator goes quiet for a week, anyone can push the vault's balance into the burn engine. Nobody can take it.</li>
+              <li>The burn engine has no withdraw. Its HYPE can only buy ${SYMBOL} and send it to 0x…dEaD, with the operator's minimum out, a per-run cap and a cooldown.</li>
+            </ul>
           </div>
-          <div className="right-col">
-            <p className="muted">One market. Two venues. Opposite sides. Price moves cancel. The gap pays.</p>
-            <span className="live-pill"><i /> LIVE <em>|</em> UPDATES {feed ? ago(feed.updatedAt).toUpperCase() : "…"}</span>
-          </div>
-        </div>
-        <div className="engine-grid">
-          <div className="engine-card">
-            {[
-              ["ENGINE 01", "Funding arbitrage", <FundingBanner key="1" />, "SHORT THE VENUE PAYING MORE FUNDING. LONG THE OTHER. COLLECT THE GAP EVERY HOUR."],
-              ["ENGINE 02", "Cross-venue spread", <SpreadBanner key="2" />, "SAME MARKET, TWO PRICES. SELL THE RICH SIDE. BUY THE CHEAP SIDE. CLOSE WHEN THEY MEET."],
-            ].map(([k, h, art, cap]) => (
-              <div className="engine" key={k as string}>
-                <Pill>{k}</Pill>
-                <h3>{h}</h3>
-                {art}
-                <p className="caps left">{cap}</p>
-              </div>
-            ))}
-          </div>
-          <div className="flow" aria-hidden="true">
-            <svg viewBox="0 0 120 600" preserveAspectRatio="none"><path d="M0 150 H40 Q60 150 60 170 V280 M0 450 H40 Q60 450 60 430 V320 M60 300 H120" fill="none" stroke="var(--line-strong)" strokeWidth="1.5" /></svg>
-          </div>
-          <div className="center-col">
-            <span className="pill outline">PRICE RISK CANCELS</span>
-            <DeltaTile />
-            <b className="delta-label">Delta neutral</b>
-          </div>
-          <div className="net-card">
-            <span className="pill glass">TODAY'S BEST GAPS</span>
-            <p>Average funding gap of the top 5 liquid pairs. Yearly, before costs.</p>
-            <span className="net">+{feed ? feed.summary.topFiveGapApr.toFixed(2) : "—"}%</span>
-          </div>
-        </div>
-        <div className="markets small">
-          {[
-            ["Equities", "Stock perps", <EquitiesArt key="e" />, c?.Equities],
-            ["Commodities", "Metals, energy", <CommoditiesArt key="c" />, c?.Commodities],
-            ["FX / Indexes", "Macro pairs, index perps", <FxArt key="f" />, c ? (c.FX ?? 0) + (c.Indexes ?? 0) : undefined],
-          ].map(([name, sub, art, n]) => (
-            <div className="market" key={name as string}>
-              <div className="art-box">{art}</div>
-              <h3>{name}</h3>
-              <span className="muted">{sub}{n != null ? ` · ${n} live` : ""}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="sec" id="live">
-        <div className="split-head">
-          <div>
-            <Pill>LIVE SPREADS</Pill>
-            <h2 className="fade">See what<br />the desk sees.</h2>
-          </div>
-        </div>
-        <Board feed={feed} err={ferr} limit={10} />
-      </section>
-
-      <section className="sec center">
-        <Pill>VENUES</Pill>
-        <h2 className="fade">Two venues live. Two next.</h2>
-        <div className="venues four">
-          {[
-            ["HL", "Hyperliquid", "Desk A · Stock, metal and FX perps. Live.", false],
-            ["LT", "Lighter", "Desk B · Zero trading fees. Live.", false],
-            ["DR", "Drift", "Desk C · Solana perps. Next.", true],
-            ["AS", "Aster", "Desk D · More pairs, more gaps. Next.", true],
-          ].map(([m, n, d, soon]) => (
-            <div className={`venue-card ${soon ? "soon-card" : ""}`} key={n as string}>
-              <span className="venue-mark">{m}</span>
-              <div><b>{n}</b><span className="muted">{d}</span></div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="proof" id="proof">
-        <div className="proof-inner">
-          <div className="proof-copy">
-            <span className="pill">CHECK IT YOURSELF</span>
-            <h2>Check it<br />yourself.</h2>
-            <p>Every wallet is public. Claims land in the fee wallet. Desk equity comes straight from Hyperliquid and Lighter. Every burn lowers ${SYMBOL}'s supply on chain. The desk's keys can trade. They can't withdraw.</p>
-            {MINT ? (
-              <a className="btn glass arrow" href={`https://solscan.io/token/${MINT}`} target="_blank" rel="noreferrer">${SYMBOL} ON SOLSCAN <span className="circle"><ArrowRight size={14} /></span></a>
-            ) : (
-              <span className="btn glass">${SYMBOL} · LAUNCHING ON SOLANA</span>
-            )}
-          </div>
-          <div className="nav-card">
-            <span className="caps left">KNOW THE RULES</span>
-            <ul className="rules">
-              <li><b>100%</b> of ${SYMBOL}'s creator fees fund the desks</li>
-              <li><b>{split.buybackBurnPct}%</b> of profit buys back and burns ${SYMBOL}</li>
-              <li><b>{split.compoundPct}%</b> of profit compounds on the desks</li>
-              <li><b>0</b> price bets: every position is hedged on a second venue</li>
+          <div className="reveal">
+            <h3>On Hyperliquid and Lighter, held by the operator</h3>
+            <ul>
+              <li>Elysium can't reach HyperCore or Lighter from a contract, so the desk's capital sits in accounts the operator controls. That part is custodial.</li>
+              <li>The trading bot holds an agent key on Hyperliquid and an API key on Lighter: they trade and can't withdraw. The desks' main keys stay offline.</li>
+              <li>Every desk address is public. Open it on Hyperliquid or Lighter and you see the same positions and equity as here.</li>
+              <li>Profit comes home by a deliberate, capped step, logged with its Relay request and transactions in the public ledger.</li>
             </ul>
           </div>
         </div>
-      </section>
-    </>
+      </div>
+      <small className="credit">Photo: Tyler Lastovich, Unsplash</small>
+    </section>
+  );
+}
+
+export const FAQ: [string, string][] = [
+  ["Does anyone take a cut?", `No. 100% of $${SYMBOL}'s creator fees fund the desk. Desk profit splits ${SPLIT.buybackBurnPct}% burn, ${SPLIT.compoundPct}% compound. There is no team fee.`],
+  ["Why Elysium?", `Montra launches $${SYMBOL} on Elysium with a Uniswap v4 pool and a creator fee paid in HYPE. That fee can be locked to a contract at launch, which is what the fee vault is.`],
+  ["Is the desk custodial?", "Yes, the desk side is. Elysium can't hold or verify a Hyperliquid or Lighter position on chain, so the operator holds those accounts. The trading keys can't withdraw, the main keys are offline, and every account is public."],
+  ["How do fees reach the desk?", "The operator releases them from the vault (capped, cooled down), and Relay bridges them: HYPE to USDC on Hyperliquid, and to USDC on Arbitrum for Lighter. Each bridge is logged with its Relay request."],
+  ["How often does it burn?", `When booked profit reaches the distribution threshold, the operator bridges the ${SPLIT.buybackBurnPct}% share home. The engine then burns in capped runs, at most one an hour.`],
+  ["What if the operator disappears?", "Fees left in the vault for a week can be sent into the burn engine by anyone. HYPE left in the engine for a day can be burned by anyone, in small runs. Neither path pays the caller."],
+  ["Is this the pump.fun coin?", `The first Equinox was built for pump.fun on Solana; that edition lives on the main branch of the code. This is the Elysium edition: $${SYMBOL} on Montra, burned on Elysium.`],
+  ["Is it audited?", "No. The contracts are small and tested against live Elysium, but unaudited. Size accordingly."],
+];
+
+function Faq() {
+  return (
+    <section className="faq" id="faq">
+      <div className="wrap narrow">
+        <header className="sec-head reveal"><Eyebrow>Questions</Eyebrow><h2>Questions, answered.</h2></header>
+        {FAQ.map(([q, a]) => <details className="reveal" key={q}><summary>{q}<span aria-hidden="true" /></summary><p>{a}</p></details>)}
+        <a className="text-link reveal" href="#/docs">Read the docs →</a>
+      </div>
+    </section>
+  );
+}
+
+function Footer({ ely }: { ely: Ely | null }) {
+  return (
+    <footer className="foot dark">
+      <div className="wrap">
+        <p className="foot-line">Equinox is a memecoin whose trading fees run a market-neutral desk, and whose desk profit burns the coin.</p>
+        <div className="foot-row">
+          <a href="#/" className="foot-mark" aria-label="Equinox home"><Wordmark /></a>
+          <nav aria-label="Footer">
+            {NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}
+            {ely?.token.montraUrl && <a href={ely.token.montraUrl} target="_blank" rel="noreferrer">Montra ↗</a>}
+            {X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X ↗</a>}
+          </nav>
+        </div>
+        <div className="foot-fine">
+          <span>${SYMBOL} is a memecoin, not an investment. Perps carry risk; burns depend on profit, and there may be none. Unaudited.</span>
+          <span>Photography from Unsplash: BehindTheTmuna, Samuel Yongbo Kwon, Patrick Schöpflin, Tyler Lastovich.</span>
+        </div>
+      </div>
+    </footer>
   );
 }
 
 export default function App() {
   const route = useRoute();
+  const { data: ely, err: eerr } = usePoll<Ely>("/api/elysium", 60_000);
   const { data: feed, err: ferr } = usePoll<Feed>("/api/opportunities", 60_000);
-  const { data: t, err: terr } = usePoll<Treasury>("/api/treasury", 60_000);
-  const { data: cl } = usePoll<Claims>("/api/claims", 300_000);
   const { data: hist } = usePoll<History>("/api/history", 3_600_000);
-  const { data: burns } = usePoll<Burns>("/api/burns", 600_000);
-  const MINT = t ? t.token.mint : cfg.token.mint; // the server's answer wins, empty included (a flagged mint)
+  useReveal([route.page, route.section, !!ely, !!feed]);
   return (
-    <MintContext.Provider value={MINT}>
-      <main>{route.page === "docs"
-        ? <div className="docs-page"><TopNav light={false} /><Suspense fallback={<p className="fine center-text">Loading the docs…</p>}><Docs section={route.section} /></Suspense></div>
-        : <Home feed={feed} ferr={ferr} t={t} terr={terr} cl={cl} hist={hist} burns={burns} />}</main>
-      <footer className="foot">
-        <div className="foot-left">
-          <a href="#/"><Wordmark light /></a>
-          <nav className="foot-nav" aria-label="Footer">{NAV.map(([l, h]) => <a key={h} href={h}>{l}</a>)}{X_URL && <a href={X_URL} target="_blank" rel="noreferrer">X ↗</a>}{MINT && <a href={`https://pump.fun/coin/${MINT}`} target="_blank" rel="noreferrer">pump.fun ↗</a>}{MINT && <a href={`https://dexscreener.com/solana/${MINT}`} target="_blank" rel="noreferrer">DexScreener ↗</a>}</nav>
-        </div>
-        <div className="foot-right">
-          <span>${SYMBOL} is a memecoin, not an investment. Perps carry risk. Past profit doesn't promise future profit.</span>
-          <span>© 2026 EQUINOX</span>
-        </div>
-      </footer>
-    </MintContext.Provider>
+    <>
+      <TopNav ely={ely} solid={route.page === "docs"} />
+      <main>
+        {route.page === "docs" ? (
+          <Suspense fallback={<p className="fine center pad">Loading the docs…</p>}><Docs section={route.section} ely={ely} /></Suspense>
+        ) : (
+          <>
+            <Hero />
+            <Figures ely={ely} feed={feed} />
+            {eerr && <p className="fine center">{eerr}</p>}
+            <Horizon />
+            <How />
+            <Desk ely={ely} feed={feed} ferr={ferr} hist={hist} />
+            <Wallets ely={ely} />
+            <Burns ely={ely} />
+            <Trust />
+            <Faq />
+          </>
+        )}
+      </main>
+      <Footer ely={ely} />
+    </>
   );
 }
